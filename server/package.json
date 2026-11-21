@@ -1,0 +1,1 @@
+{"name":"pressroom-commerce","private":true,"type":"module","scripts":{"start":"node --env-file-if-exists=.env server.mjs","test":"node --test commerce.test.mjs"},"engines":{"node":">=22.13"}}
