@@ -1,33 +1,36 @@
-# Payments integration — paused
+# Payments integration — API deployed, storefront HTTPS active
 
-Paused at the owner's request on 2026-11-03. This document is the handoff for resuming work. Do not continue implementation, install services, enable payments, change repository visibility, push, or deploy without a new instruction.
+The owner resumed payment integration and clarified that there is no always-on server to host the API. The static storefront remains on GitHub Pages; the Cloudflare Worker and SQLite Durable Object are deployed. The API route is live and M-Pesa Express is enabled. Recent payment attempts are pending/failed; none is marked paid.
 
 ## Current release and working tree
 
-The live GitHub Pages release remains commit `a1e36a6` (matching rotation icon/cursor). The payment integration exists only as uncommitted local changes. No checkout/backend changes have been pushed or deployed. No source repository has been made private or created, and no public distribution repository has been created.
+The GitHub Pages default URL is live. Worker source changes are local and have not been pushed. The workstation API and tunnel services have been stopped and disabled; the API runs on Cloudflare and does not depend on this machine. No source repository has been made private or created, and no public distribution repository has been created.
 
-The draft backend is not production-ready. The frontend checkout is also uncommitted. Starting the existing static preview does not start the payment API; use the separate server only when work is resumed.
+The storefront is live at `https://pressroom.torviantech.com`. Its DNS CNAME resolves to `allan70.github.io`; GitHub approved the custom certificate and HTTPS enforcement is on. The API hostname is live and returns healthy API/config responses. The latest observed KSh 1,600 M-Pesa attempt is pending; a KSh 3,200 attempt failed. Neither is marked paid.
 
 ## Work completed locally
 
 | File | Change |
 | --- | --- |
-| `dist/checkout.js` | New order-review dialog: saved design preview and variations, packaging preference, customer contact/address, quote submission, final quote, payment selection, receipt/status and fulfilment events. Retains access to the latest order in browser storage. |
+| `dist/checkout.js` | Order review with saved design, customer contact/address and packaging preference; direct payment button for the server-calculated merchandise total, payment status and fulfilment events. Retains access to the latest order in browser storage. |
 | `dist/app.js` | Replaces the demo bag handler with a PNG mockup plus immutable saved-design snapshot for each order item. Connects order review to the existing bag/add controls. |
-| `dist/index.html` | Updates order-button text and explains that packaging and delivery must be confirmed before payment. |
+| `dist/index.html` | Updates order-button text and explains that packaging and delivery are excluded from the merchandise payment. |
 | `dist/readable-ui.css` | Adds responsive styles for the order-review dialog, item previews, forms and quote summary. |
-| `server/package.json` | Separate private Node.js backend package; no third-party dependencies. Requires Node 22.13+ for the selected built-in SQLite API. |
-| `server/providers.mjs` | Server-only Daraja M-Pesa Express initiation/query and PayPal Orders create/capture/query adapters. Reads selected existing credential variables from runtime secrets or referenced local environment files. M-Pesa uses KES; PayPal uses an independently approved USD amount. |
+| `server/package.json` | Separate private Node.js backend package; depends on `torvian-payments` 0.1.x. Requires Node 22.13+ for the selected built-in SQLite API. |
+| `server/providers.mjs` | Uses the server-only Torvian Payments SDK for M-Pesa Express create/verify calls through a Cloudflare service binding; retains PayPal Orders create/capture/query. The Torvian API key is read only by the backend. |
+| `server/worker.mjs` | Cloudflare Worker API entry point and SQLite-backed Durable Object order store. Includes CORS, rate limits, customer checkout routes, authenticated operator routes and scheduled payment reconciliation. |
+| `server/wrangler.jsonc` | Worker, Durable Object SQLite migration, Torvian service binding, redirect compatibility flag, production origins and API route configuration. |
+| `server/worker-admin.mjs` | Local CLI that calls the Worker's authenticated operator endpoints; it does not require a server process. |
 | `server/store.mjs` | SQLite persistence for orders, hashed order access tokens, payment attempts, unique receipts and transactional updates. |
-| `server/commerce.mjs` | Input validation, server catalogue estimates, idempotent order creation, operator-approved quotes, payment attempt state, reconciliation, callback matching and sequential fulfilment states. |
+| `server/commerce.mjs` | Input validation, server-calculated catalogue merchandise totals, idempotent payment-ready order creation, optional operator quote adjustments, payment attempt state, reconciliation, callback matching and sequential fulfilment states. |
 | `server/server.mjs` | Loopback HTTP API plus static storefront hosting. Includes origin checks/CORS for the configured domains, request limits, private order authorization and periodic payment reconciliation. |
 | `server/manage.mjs` | Local operator CLI for listing/reviewing orders, approving a quote, and updating fulfilment. No public administration endpoint. |
 | `server/commerce.test.mjs` | Ten mocked-provider and local HTTP tests covering the draft order/payment implementation. |
-| `server/.env.example` | Non-secret runtime configuration template; payments disabled by default. |
+| `server/.env.example` | Non-secret runtime configuration template; payments disabled by default and includes the `TORVIAN_API_KEY` setting. |
 | `.gitignore` | Excludes database files, local data and the server secrets directory. Existing rules already exclude local environment files. |
 | `docs/commerce-plan.md` | Original architecture and commerce rollout plan. |
 
-The provider adapters follow the existing integration patterns and call the provider APIs directly. They do not start the Daraja test server or import Torvian's portfolio-specific sales/fulfilment service.
+The M-Pesa integration uses the published `torvian-payments` SDK (`createPayment`, `getPayment`, `verifyPayment`) and does not call Daraja directly. PayPal remains a server-side adapter. The backend does not import Torvian's portfolio-specific sales/fulfilment service.
 
 ## Credentials and provider inspection
 
@@ -36,33 +39,32 @@ The provider adapters follow the existing integration patterns and call the prov
 - PayPal reference: `../torvian-portfolios/torvian-portfolios-api/src/payments.js` and `src/commerce.js`.
 - Torvian's configured PayPal mode is live. Its card path uses PayPal checkout and card eligibility, not a guaranteed standalone card processor. Dodo test configuration also exists there but was not integrated into Pressroom.
 - Authentication-only requests to live Daraja and live PayPal succeeded. No STK prompt, payment, capture, reversal, registration, refund or funds transfer was initiated by this work.
-- A local, ignored `server/.env` was created with mode 0600. It references existing credential files by path; credential values were not copied into frontend/source files. It has `PAYMENTS_ENABLED=false`, live provider modes, and the merchant configuration from the Daraja reference. Its file paths are specific to this machine and must be reviewed before another deployment.
-- `server/secrets/` exists with mode 0700 and is empty. The Cloudflare tunnel token supplied in conversation was not written into a file or used to start a connector. Do not copy it into documentation, CI or source. Rotate the conversation-shared token before a future production installation.
+- Configure `TORVIAN_API_KEY` in the backend secret manager. The backend also accepts the existing `TORVIAN_PAYMENTS_API_KEY` environment name for compatibility. The API user service loads the ignored project-root `.env` and then `server/.env`; runtime environment variables take precedence. Do not place the key in browser code or public build output.
+- The SDK defaults to `https://torvian-payments.aabere70.workers.dev`; `TORVIAN_URL` or `TORVIAN_BASE_URL` can override it. The Worker config enables payment methods.
+- Wrangler is authenticated to the Aabere70 account. `TORVIAN_API_KEY` and `PRESSROOM_ADMIN_TOKEN` are uploaded as Worker secrets; their values were not displayed or committed.
 
 ## Agreed domain direction
 
 - Storefront: `https://pressroom.torviantech.com`
-- Payment API and Daraja callbacks: `https://pressroomapi.torviantech.com`
-- Proposed local service: `http://127.0.0.1:4180` for both, with `/api` routes handled by the backend.
-- The local environment template/configuration and frontend API selection were prepared for these hostnames. The frontend uses the API hostname when accessed at the exact production storefront hostname; local preview uses same-origin `/api`.
-- `cloudflared` is already installed on this Linux host. The supplied Windows `cloudflared.exe service install` command was not run.
-- Dedicated `pressroom-api.service` and `pressroom-tunnel.service` do not exist. No Pressroom service was installed or started. No DNS, ingress route or Cloudflare account setting was changed.
+- Payment API: `https://pressroomapi.torviantech.com`
+- `pressroomapi.torviantech.com/*` is attached to the Worker as a Cloudflare route using its existing proxied DNS record.
+- `pressroom.torviantech.com` points to GitHub Pages. GitHub approved the custom HTTPS certificate and HTTPS enforcement is enabled.
+- The workstation API and tunnel user services were stopped and disabled. No always-on machine is required for the intended Worker deployment.
 
-A custom domain pointing to GitHub Pages does not change GitHub Pages' restrictions on e-commerce/commercial SaaS. The proposed production direction is to serve the commerce storefront and API through a commerce-compatible host/tunnel, retaining Pages only as a noncommercial prototype if desired.
+GitHub Pages serves the static storefront only; the Worker and Durable Object provide the separate API and order storage. Keep the backend, payment key and operator credential out of the public Pages artifact and GitHub repository.
 
 ## Draft customer and operator workflow
 
 1. Customer selects merchandise, colour, size, quantity and artwork.
 2. Adding to the order freezes a design JSON revision and mockup preview, rather than charging for a mutable editor state.
-3. Customer reviews the order and requests standard/gift/custom packaging. These are preferences, not promised package contents or guaranteed availability.
-4. Customer submits contact details, town/city and delivery address to request a final quote. Last-mile delivery has no courier integration yet.
-5. Operator checks production feasibility and obtains packaging/delivery pricing, then approves a time-limited quote containing merchandise, packaging, delivery, total KES, optional explicit USD total, turnaround and purchase terms.
-6. Customer reviews and accepts the final quote. Only then may an enabled method initiate a payment. No automatic exchange rate is invented.
-7. M-Pesa sends an STK request; PayPal redirects to hosted approval and subsequently requires server-verified capture. The browser never collects an M-Pesa PIN or card details.
-8. Reconciliation confirms payment before production. Repeated clicks reuse active payment attempts; ambiguous initiation results block a new charge pending reconciliation.
+3. Customer selects packaging preference and submits contact details, town/city and delivery address. Packaging/delivery rates and last-mile integration are not configured.
+4. Checkout calculates the merchandise amount using server-side catalogue prices. It discloses that packaging and delivery are excluded and may require separate payment before dispatch.
+5. Customer reviews the merchandise amount and terms, then selects **Make payment**. No packaging or delivery fee is guessed or silently included.
+7. The server creates a Torvian M-Pesa payment with whole-KES amount, a generated 12-character reference and the persisted attempt UUID as the idempotency key. The customer approves the STK prompt. The server reconciles using `verifyPayment`; it fulfills only when the returned status is `succeeded`. PayPal redirects to hosted approval and subsequently requires server-verified capture. The browser never collects an M-Pesa PIN or card details.
+8. A Cloudflare Cron Trigger reconciles active payments every minute, even after the customer closes the page. The customer page also refreshes pending status while open. Repeated clicks reuse active payment attempts; ambiguous initiation results block a new charge pending reconciliation.
 9. Operator records production → quality check → packed → dispatched → delivered. These are manual events, not real courier integrations.
 
-Current fallback is **delivery quoted before payment**. Pickup availability, courier selection, coverage, prices and service commitments have not been confirmed by the owner.
+Current fallback is **merchandise paid first; packaging and delivery arranged separately**. Pickup availability, courier selection, coverage, prices and service commitments have not been confirmed by the owner.
 
 ## Validation completed
 
@@ -73,25 +75,26 @@ Current fallback is **delivery quoted before payment**. Pickup availability, cou
 - Syntax checks for the new backend modules and checkout/editor changes passed at the checked stages; `git diff --check` passed.
 - Live authentication succeeded for both providers as described above. This proves credential authentication only, not that a real transaction or merchant settlement works.
 - No end-to-end browser checkout test has been completed. No controlled live payment test, live callback delivery test, reboot/persistence test, production load test or courier test has been performed.
-- SQLite emits Node's experimental-feature warning on this installed Node release. Pin and assess the production runtime before deployment.
+- The Worker dry-run bundle succeeded. Read-only production checks returned `200` for `/api/health` and `/api/config`, with M-Pesa Express available. A live charge has not been verified as succeeded.
+- Payment initiation initially failed because Cloudflare blocked the Worker’s public `workers.dev` call to a Worker in the same account, and the Torvian SDK’s `redirect: "error"` option required the `fetch_redirect_error` compatibility flag. The service binding and flag are deployed; the authenticated read-only Worker-to-Torvian check now reaches the provider. Existing requests were reconciled with their original idempotency keys.
 
-## Required next work when resumed
+## Remaining release work
 
 ### 1. Product and fulfilment decisions
 
 Confirm real merchandise prices, print methods/regions, size chart, packaging contents/fees, production feasibility and turnaround, supported destinations, courier/pickup arrangements, delivery rates, cancellation/refund terms, customer support contact and any applicable tax presentation. Ensure the full-body design freedom in the mockup editor is not misrepresented as guaranteed manufacturing capability.
 
-Keep quoting before payment until delivery can be priced reliably. Do not silently describe an estimate as a guaranteed delivery date.
+Confirm catalogue merchandise prices before accepting real customer orders. Do not describe excluded delivery or packaging as free or included, and do not promise dates until supplier and courier terms are confirmed.
 
 ### 2. Review and finish the draft
 
 - Perform browser tests across the complete workflow, including actual front/back design approval, reload/resume, mobile, form validation, quote expiry, disabled provider states, PayPal return/cancel, duplicate clicks and connection loss.
 - The current preview is one captured camera view while the design JSON contains the saved front/back surfaces. Add explicit review previews for every printed side before treating customer approval as complete.
 - Review asynchronous editor changes while a preview is captured so product/colour/quantity/artwork cannot diverge from the frozen order revision.
-- Review stock/supplier acceptance, packaging, taxes and discount validation. The initial server catalogue prices are still illustrative; only an operator-approved final quote is payable.
+- Review stock/supplier acceptance, packaging, taxes and discount validation. Current payment covers the server-calculated merchandise price; confirm catalogue prices before accepting real customer orders.
 - Review all money arithmetic, limits, provider error codes and amount/currency matching against the active merchant accounts.
 - Validate customer shipping addresses against the PayPal shipping/merchant-protection requirements before enabling physical-goods PayPal checkout. Verify card eligibility for this merchant; do not advertise universal card availability.
-- Improve pending/uncertain payment handling with operator alerts, a durable reconciliation job queue/backoff, and a procedure for matching an initiated payment when the provider request ID was lost. Do not retry an ambiguous STK initiation blindly.
+- Add operator alerts and exponential retry/backoff for persistent provider/API failures. The current Cron Trigger checks active attempts every minute; an interrupted M-Pesa initiation is retried only with the same persisted idempotency key. Confirm Torvian's idempotency retention policy and monitor Cron execution in production.
 - Harden callback storage/validation and concurrent early-callback behavior. Review authenticity controls, replay handling, duplicate receipts and reconciliation failure reporting.
 - Add a customer receipt/durable order-access delivery mechanism and an authenticated operator interface. The current customer UI only stores access to the latest order in browser storage.
 - Decide retention/backup/encryption policies for customer information and artwork; exercise backup/restore. Review rate limits and Cloudflare proxy trust. Add operational monitoring and audit records.
@@ -102,31 +105,42 @@ The repository is currently **public**. Do not push the draft server code or loc
 
 Prepare a private source repository and a public frontend-only distribution/build process if still desired. Establish a real build boundary (the current `dist/` is directly edited source), exclude backend, secrets, databases, internal docs and source maps from public output, and review required third-party asset licences. Existing public history cannot be made undisclosed retroactively. No repository migration or visibility change has been performed.
 
-### 4. Cloudflare and runtime deployment
+### 4. Maintain the serverless API
 
-When authorized to resume, securely install a rotated tunnel token through a private token file; use the Linux `cloudflared` binary and dedicated Pressroom service rather than overwriting another application's connector.
+The Worker is deployed. It runs a Cloudflare Cron Trigger every minute to reconcile active payments without depending on the customer keeping the checkout open. To deploy future API changes:
 
-Create and test the two hostname routes to the chosen local service, configure the API callback URL, HTTPS, exact-origin CORS, firewall/loopback binding and service restart behavior. Verify the service can read referenced secret files after restart and that the selected machine remains online. A tunnel does not provide an independent always-on host.
+```sh
+cd server
+npm run deploy
+npx wrangler secret put TORVIAN_API_KEY
+npx wrangler secret put PRESSROOM_ADMIN_TOKEN
+```
 
-Do not point the commercial storefront at GitHub Pages. If Pages remains a prototype, clearly separate it from the commerce deployment and do not turn its mock prices into active checkout.
+The Worker route uses the existing proxied `pressroomapi` DNS record. The storefront custom domain has an approved GitHub certificate and HTTPS enforcement is enabled.
+
+The Worker stores orders and payment attempts in one SQLite-backed Durable Object. Its usage and storage follow Cloudflare's Durable Objects plan limits and billing. Operator quote/fulfilment commands run locally with `npm run admin -- list`, `npm run admin -- approve ORDER_ID QUOTE.json`, and `npm run admin -- fulfil ORDER_ID UPDATE.json`; they call the authenticated Worker API and do not need an API server on this computer.
+
+Keep the public GitHub Pages artifact static. Do not publish Worker source or secrets into it.
 
 ### 5. Payment activation
 
-Keep `PAYMENTS_ENABLED=false` until the preceding steps are complete. Use independent sandbox credentials for sandbox tests; live credentials must never be sent to sandbox endpoints just because the mode was changed. Exercise the failure/cancellation/duplicate/reconciliation scenarios before activation.
+The Worker config sets `PAYMENTS_ENABLED=true`, and the Torvian secret is configured. A customer can pay the catalogue merchandise total directly from checkout; packaging and delivery are excluded and may be charged separately before dispatch. Confirm catalogue prices before accepting real orders, then verify failure/cancellation/duplicate/reconciliation behavior and complete the remaining product, fulfilment and privacy decisions. Torvian's SDK targets its configured Worker and performs M-Pesa verification there; it is not a sandbox merely because an old Daraja `MPESA_MODE` was set.
 
-After explicit authorization, verify one controlled live transaction with an agreed phone/amount and business settlement/callback result. Then enable the reviewed production flow and monitor it. Do not use the existing Daraja test server's fund-transfer or reversal routes to validate Pressroom checkout.
+Before accepting the first real order, verify one controlled transaction with an agreed phone/amount and settlement result. Do not use the existing Daraja test server's fund-transfer or reversal routes to validate Pressroom checkout. No transaction has been initiated by this work.
 
-## Local commands for future use
+## Deployment and operator commands
 
-These commands describe the current draft; they are not instructions to resume now. Keep payment configuration disabled during local evaluation.
+After Cloudflare login and deployment, use the following from the repository root:
 
 ```sh
-node --test server/commerce.test.mjs
-node --env-file=server/.env server/server.mjs
-node server/manage.mjs list
-node server/manage.mjs show ORDER_ID
-node server/manage.mjs approve ORDER_ID /private/path/approved-quote.json
-node server/manage.mjs fulfil ORDER_ID /private/path/fulfilment-update.json
+cd server
+npm run deploy
+npx wrangler secret put TORVIAN_API_KEY
+npx wrangler secret put PRESSROOM_ADMIN_TOKEN
+npm run admin -- list
+npm run admin -- show ORDER_ID
+npm run admin -- approve ORDER_ID /private/path/approved-quote.json
+npm run admin -- fulfil ORDER_ID /private/path/fulfilment-update.json
 ```
 
 Operator quote JSON requires `merchandiseKES`, `packagingKES`, `deliveryKES`, `packagingDescription`, `deliveryDescription`, `turnaround`, `terms`, and `productionApproved: true`. Optional `totalUSDMinor` is an explicitly approved USD total in cents. The backend calculates total KES and supplies the quote version and expiry. Fulfilment update JSON contains `status` and `note`.

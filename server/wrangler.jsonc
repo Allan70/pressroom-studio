@@ -1,0 +1,31 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pressroom-api",
+  "account_id": "5886016c3d90ec66e89f0da294ed712a",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["* * * * *"] },
+  "services": [
+    { "binding": "TORVIAN_PAYMENTS", "service": "torvian-payments" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "PRESSROOM_COMMERCE", "class_name": "PressroomCommerce" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PressroomCommerce"] }
+  ],
+  "routes": [
+    { "pattern": "pressroomapi.torviantech.com/*", "zone_name": "torviantech.com" }
+  ],
+  "vars": {
+    "PUBLIC_URL": "https://pressroom.torviantech.com",
+    "API_PUBLIC_URL": "https://pressroomapi.torviantech.com",
+    "PAYMENTS_ENABLED": "true",
+    "MARKETPLACE_ENABLED": "false"
+  }
+}

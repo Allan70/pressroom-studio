@@ -1,0 +1,14 @@
+.creator-marketplace{margin:58px 0 30px;padding-top:28px;border-top:1px solid var(--line)}
+.creator-marketplace .collection-head{padding:0 0 24px}
+.creator-marketplace h2{margin:12px 0;font-size:clamp(25px,3vw,36px)}
+.creator-shops,.creator-listings{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}
+.creator-shop-card,.creator-listing{min-width:0;padding:18px;border:1px solid var(--line);border-radius:9px;background:var(--panel,#fff)}
+.creator-shop-card h3,.creator-listing h4{margin:0 0 8px;font-size:16px}
+.creator-shop-card p,.creator-shop-heading p,.creator-listing p{color:var(--muted);font-size:12px;line-height:1.6}
+.creator-shop-card small{display:block;margin:14px 0;color:var(--muted)}
+.creator-shop-card button{width:100%}
+.creator-shop-card .secondary{display:block;width:100%;padding:10px;text-align:center;border:1px solid var(--line);border-radius:6px}
+.creator-shop-detail{margin-top:24px;padding:22px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#fff)}
+.creator-shop-heading{margin-bottom:20px}.creator-shop-heading h3{margin:16px 0 4px;font-size:26px}
+.creator-listing img{width:100%;height:170px;object-fit:contain;background:var(--field,#f3f4ef);border-radius:6px;margin-bottom:12px}
+.creator-listing strong{font-size:14px}.marketplace-status{margin:18px 0 0;padding:13px;border-radius:7px;background:var(--field,#f3f4ef);color:var(--muted);font-size:12px;line-height:1.6}

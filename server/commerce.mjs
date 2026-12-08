@@ -46,6 +46,11 @@ export function approveQuote(store,id,input,now=Date.now()){
   order.quote={...input,totalKES,version:randomUUID(),expiresAt:now+24*60*60*1000};order.status='quote_ready';order.events.push({status:order.status,at:now});store.saveOrder(order);return order;
  });
 }
+function directPaymentSummary(order,now){
+ const merchandiseKES=order.items.reduce((sum,item)=>sum+item.estimateKES,0);
+ check(Number.isSafeInteger(merchandiseKES)&&merchandiseKES>0&&merchandiseKES<=300000,'Order total must be between KES 1 and 300,000');
+ return {directPayment:true,merchandiseKES,packagingKES:0,deliveryKES:0,totalKES:merchandiseKES,version:randomUUID(),expiresAt:now+24*60*60*1000,packagingDescription:'Packaging is not included in this payment; any additional charge will be confirmed separately.',deliveryDescription:'Delivery is not included in this payment; any additional charge will be confirmed separately before dispatch.',turnaround:'Production and dispatch timing will be confirmed after payment.',terms:'This payment covers merchandise only. Packaging and delivery are excluded and may require a separate payment before dispatch.'};
+}
 export function fulfilOrder(store,id,status,note){
  const steps={paid:'production',production:'quality_check',quality_check:'packed',packed:'dispatched',dispatched:'delivered'};
  return store.transaction(()=>{const order=store.order(id);check(order,'Order not found',404);check(steps[order.status]===status,'Fulfilment must follow the paid production sequence',409);check(text(note,1000),'Include a fulfilment update');order.status=status;order.events.push({status,note,at:Date.now()});store.saveOrder(order);return order});
@@ -54,38 +59,43 @@ export function createCommerce({store,providers,now=Date.now}){
  const locks=new Map();
  const withLock=(id,fn)=>{if(locks.has(id))return locks.get(id);const promise=fn().finally(()=>locks.delete(id));locks.set(id,promise);return promise};
  function authorized(id,token){const order=store.order(id);check(order&&token&&order.tokenHash===digest(token),'Order not found',404);return order}
- function view(order){const {tokenHash,requestKey,fingerprint,...safe}=order;safe.attempt=store.attempts(order.id).map(a=>({id:a.id,method:a.method,status:a.status,approvalURL:a.approvalURL||null})).at(-1)||null;safe.paymentMethods=providers.methods().filter(method=>method.id!=='paypal'||order.quote?.totalUSDMinor);return safe}
+ function view(order){const {tokenHash,requestKey,fingerprint,...safe}=order;safe.attempt=store.attempts(order.id).map(a=>({id:a.id,method:a.method,status:a.status,approvalURL:a.approvalURL||null,failureMessage:a.failureMessage||null,failureCode:a.failureCode||null,providerStatus:a.providerStatus||null})).at(-1)||null;safe.paymentMethods=providers.methods().filter(method=>method.id!=='paypal'||order.quote?.totalUSDMinor);return safe}
  function settle(attempt,result){
   store.transaction(()=>{
    const latest=store.attempts(attempt.orderID).find(a=>a.id===attempt.id);if(latest.status==='paid')return;
-   const order=store.order(attempt.orderID);latest.lastCheckedAt=now();
+   const order=store.order(attempt.orderID);latest.lastCheckedAt=now();delete latest.failureMessage;delete latest.failureCode;delete latest.providerStatus;
    if(result.status==='paid'){
     // STK query is authenticated against the initiated amount. Receipt metadata is an extra match, not a substitute for the query.
     if(latest.callback){const cb=latest.callback,items=cb.CallbackMetadata?.Item||[],get=name=>items.find(i=>i.Name===name)?.Value;if(cb.CheckoutRequestID!==latest.providerID||cb.MerchantRequestID!==latest.merchantID||String(cb.ResultCode)!=='0'||Number(get('Amount'))!==order.quote.totalKES||String(get('PhoneNumber'))!==latest.phone)throw Error('M-Pesa callback mismatch');latest.receipt=String(get('MpesaReceiptNumber')||'')||undefined}
     latest.status='paid';latest.receipt=result.receipt||latest.receipt;order.status='paid';order.payment={method:latest.method,currency:latest.method==='mpesa'?'KES':'USD',amount:latest.method==='mpesa'?order.quote.totalKES:order.quote.totalUSDMinor/100,receipt:latest.receipt||null,at:now()};order.events.push({status:'paid',at:now()});
-   }else if(result.status==='failed'){latest.status='failed';if(order.status==='payment_pending')order.status='quote_ready'}
+   }else if(result.status==='failed'){latest.status='failed';latest.failureMessage=result.message||'Payment was not completed. You can try again.';if(order.status==='payment_pending')order.status='quote_ready'}
    store.saveAttempt(latest);store.saveOrder(order);
   });
  }
  async function reconcile(attempt,{capture=false}={}){
   return withLock(attempt.id,async()=>{
-   if(!attempt.providerID||!active.has(attempt.status))return;
+   // If an isolate stopped between persisting an attempt and saving the provider
+   // ID, retry M-Pesa creation with the same attempt UUID/idempotency key.
+   if(!active.has(attempt.status)||(!attempt.providerID&&!(attempt.method==='mpesa'&&['initiating','uncertain'].includes(attempt.status))))return;
    const order=store.order(attempt.orderID);let result;
-   try{result=attempt.method==='mpesa'?await providers.queryMpesa(attempt):capture?await providers.capturePaypal(order,attempt):await providers.queryPaypal(order,attempt);settle(attempt,result)}catch{const current=store.attempts(attempt.orderID).find(a=>a.id===attempt.id);current.lastCheckedAt=now();store.saveAttempt(current)}
+   try{
+    if(!attempt.providerID){const remote=await providers.startMpesa(order,attempt);Object.assign(attempt,remote,{status:'pending',failureMessage:undefined,failureCode:undefined,providerStatus:undefined});store.saveAttempt(attempt)}
+    result=attempt.method==='mpesa'?await providers.queryMpesa(attempt):capture?await providers.capturePaypal(order,attempt):await providers.queryPaypal(order,attempt);settle(attempt,result)
+   }catch(error){const current=store.attempts(attempt.orderID).find(a=>a.id===attempt.id);current.lastCheckedAt=now();current.failureMessage=error.safeMessage||'We could not confirm the payment request. Please wait while we check its status.';if(typeof error.failureCode==='string')current.failureCode=error.failureCode;if(Number.isInteger(error.providerStatus))current.providerStatus=error.providerStatus;if(error.definitive&&!current.providerID){current.status='failed';const refreshed=store.order(attempt.orderID);if(refreshed.status==='payment_pending')refreshed.status='quote_ready';store.saveOrder(refreshed)}store.saveAttempt(current)}
   });
  }
  return {
   authorized,view,
-  create(input,token,requestKey){check(/^[a-f0-9]{64}$/.test(token||'')&&/^[a-z0-9-]{36}$/i.test(requestKey||''),'Invalid order request');const data=validateOrder(input),fingerprint=digest(JSON.stringify(data));return store.transaction(()=>{const existing=store.orders().find(o=>o.requestKey===requestKey);if(existing){check(existing.tokenHash===digest(token)&&existing.fingerprint===fingerprint,'Order request has changed',409);return view(existing)}const order={id:randomUUID(),tokenHash:digest(token),requestKey,fingerprint,...data,status:'quote_requested',quote:null,events:[{status:'quote_requested',at:now()}],createdAt:now()};store.saveOrder(order);return view(order)})},
-  async get(id,token){const order=authorized(id,token);const attempt=store.attempts(id).at(-1);if(attempt?.providerID&&active.has(attempt.status)&&now()-(attempt.lastCheckedAt||attempt.startedAt)>15000)await reconcile(attempt);return view(store.order(order.id))},
+  create(input,token,requestKey){check(/^[a-f0-9]{64}$/.test(token||'')&&/^[a-z0-9-]{36}$/i.test(requestKey||''),'Invalid order request');const data=validateOrder(input),fingerprint=digest(JSON.stringify(data));return store.transaction(()=>{const existing=store.orders().find(o=>o.requestKey===requestKey);if(existing){check(existing.tokenHash===digest(token)&&existing.fingerprint===fingerprint,'Order request has changed',409);return view(existing)}const order={id:randomUUID(),tokenHash:digest(token),requestKey,fingerprint,...data,status:'quote_ready',quote:null,events:[{status:'quote_ready',at:now()}],createdAt:now()};order.quote=directPaymentSummary(order,now());store.saveOrder(order);return view(order)})},
+  async get(id,token){let order=authorized(id,token);const noActiveAttempt=!store.attempts(id).some(attempt=>active.has(attempt.status));if((order.status==='quote_requested'&&!order.quote)||(order.status==='quote_ready'&&order.quote?.directPayment&&order.quote.expiresAt<=now()&&noActiveAttempt)){order.quote=directPaymentSummary(order,now());order.status='quote_ready';order.events.push({status:'quote_ready',at:now()});store.saveOrder(order)}const attempt=store.attempts(id).at(-1);if((attempt?.providerID||attempt?.method==='mpesa'&&['initiating','uncertain'].includes(attempt?.status))&&active.has(attempt.status)&&now()-(attempt.lastCheckedAt||attempt.startedAt)>15000)await reconcile(attempt);return view(store.order(order.id))},
   async pay(id,token,input){
    let order=authorized(id,token);check(input.acceptedTerms===true,'Accept the final quote and terms');check(providers.methods().some(m=>m.id===input.method),'This payment method is not configured',503);
    const existing=store.attempts(id).find(a=>active.has(a.status));if(existing)return view(order);
    check(order.status==='quote_ready'&&order.quote?.version===input.quoteVersion,'Review the current quote first',409);check(order.quote.expiresAt>now(),'Quote expired; request a new quote',409);check(input.method!=='paypal'||order.quote.totalUSDMinor,'USD quote is not available');
    const phone=String(input.phone||'').replace(/[+\s-]/g,'').replace(/^0/,'254');if(input.method==='mpesa')check(/^254[17]\d{8}$/.test(phone),'Enter a valid Kenyan M-Pesa number');
-   const attempt={id:randomUUID(),orderID:id,method:input.method,status:'initiating',phone,callbackToken:randomBytes(32).toString('hex'),startedAt:now()};
+   const attempt={id:randomUUID(),orderID:id,method:input.method,status:'initiating',phone,paymentReference:randomBytes(6).toString('hex').toUpperCase(),callbackToken:randomBytes(32).toString('hex'),startedAt:now()};
    store.transaction(()=>{order=store.order(id);check(order.status==='quote_ready'&&!store.attempts(id).some(a=>active.has(a.status)),'Payment already started',409);order.status='payment_pending';store.saveOrder(order);store.saveAttempt(attempt)});
-   try{const remote=input.method==='mpesa'?await providers.startMpesa(order,attempt):await providers.startPaypal(order,attempt);Object.assign(attempt,remote,{status:'pending',callback:store.attempts(id).find(a=>a.id===attempt.id)?.callback});store.saveAttempt(attempt)}catch(error){attempt.status=error.definitive?'failed':'uncertain';store.saveAttempt(attempt);if(attempt.status==='failed'){order.status='quote_ready';store.saveOrder(order)}}
+   try{const remote=input.method==='mpesa'?await providers.startMpesa(order,attempt):await providers.startPaypal(order,attempt);Object.assign(attempt,remote,{status:'pending',callback:store.attempts(id).find(a=>a.id===attempt.id)?.callback})}catch(error){attempt.status=error.definitive?'failed':'uncertain';attempt.failureMessage=error.safeMessage||'We could not confirm the payment request. Please wait while we check its status.';if(typeof error.failureCode==='string')attempt.failureCode=error.failureCode;if(Number.isInteger(error.providerStatus))attempt.providerStatus=error.providerStatus;if(attempt.status==='failed'){order.status='quote_ready';store.saveOrder(order)}}store.saveAttempt(attempt);
    return view(store.order(id));
   },
   async capture(id,token){const order=authorized(id,token),attempt=store.attempts(id).at(-1);check(attempt?.method==='paypal'&&attempt.providerID,'PayPal checkout not found',409);await reconcile(attempt,{capture:true});return view(store.order(order.id))},

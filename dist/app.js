@@ -1,4 +1,5 @@
 import {openCheckout} from './checkout.js?v=payment-outcomes-1';
+import './marketplace.js?v=foundation-1';
 import {projectName,projectFilename} from './project-file.js';
 import {ProjectAutosave} from './project-autosave.js';
 import {EditHistory} from './edit-history.js';
