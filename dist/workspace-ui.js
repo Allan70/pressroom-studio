@@ -6,6 +6,10 @@ const library = document.createElement('section');
 library.className = 'asset-library';
 library.setAttribute('aria-label', 'Product library');
 library.innerHTML = `<div class="library-heading"><span>ASSETS</span><span>11 blanks</span></div><h2>Product library</h2><label class="asset-search">${icon('search')}<input id="assetSearch" type="search" placeholder="Find a product…" aria-label="Search products"></label><div id="libraryGrid"></div><p id="searchEmpty" hidden>No matching products.</p>`;
+const libraryHeader = document.createElement('div');
+libraryHeader.className = 'library-header';
+libraryHeader.append(library.querySelector('h2'), library.querySelector('.asset-search'));
+library.prepend(libraryHeader);
 studio.prepend(library);
 $('libraryGrid').append($('products'));
 document.querySelector('[data-panel="design"] .field-head').remove();
@@ -15,6 +19,10 @@ const syncLoading=()=>{const busy=$('scene').getAttribute('aria-busy')==='true';
 new MutationObserver(syncLoading).observe($('scene'),{attributes:true,attributeFilter:['aria-busy']});syncLoading();
 inspector.querySelector('.step-label').innerHTML = 'PROPERTIES <span>LIVE PREVIEW</span>';
 inspector.querySelector('h2').textContent = 'Design settings';
+const settingsHeader = document.createElement('div');
+settingsHeader.className = 'settings-header';
+settingsHeader.append(inspector.querySelector('h2'), inspector.querySelector('.workflow-tabs'));
+inspector.prepend(settingsHeader);
 inspector.querySelector('.muted').textContent = 'Artwork, placement and output.';
 const labels = {design:'Design',place:'Placement',scene:'Scene',share:'Export'};
 for (const button of document.querySelectorAll('[data-step]')) {
@@ -85,6 +93,7 @@ function syncTools(navigation) {
   }
   if(navigation)rail.dataset.navigation=navigation;
 }
+document.addEventListener('transform-tools-changed',()=>syncTools());
 rail.addEventListener('click',()=>syncTools());
 new MutationObserver(()=>{const busy=scene.getAttribute('aria-busy')==='true';for(const button of rail.querySelectorAll('button'))button.disabled=busy;optionsBody.inert=busy;syncTools()}).observe(scene,{attributes:true,attributeFilter:['aria-busy']});
 document.querySelector('.workflow-tabs').addEventListener('click',()=>syncTools());
@@ -138,7 +147,7 @@ const toolHelp={
 for(const button of rail.querySelectorAll('[data-navigation]'))help(button,...toolHelp[button.dataset.navigation]);
 help($('pickFreeSurface'),'Surface picker','Click a point on the model to attach artwork. Use the surface selector for overlapping parts.');
 for(const button of rail.querySelectorAll('[data-transform-mode]')){
- const descriptions={translate:['Move artwork','Drag a coloured arrow to move along one axis, or a square handle to move across a plane.'],rotate:['Rotate artwork','Drag a coloured rotation ring to turn the design around that axis.'],scale:['Scale artwork','Drag a handle to resize the artwork. Use the centre handle to scale uniformly.']};
+ const descriptions={translate:['Move artwork','Drag inside the box to move. Drag the top-left arrows to adjust depth.'],rotate:['Rotate artwork','Use the top handle for roll, bottom for pitch or either side for yaw. Hold Shift to snap.'],scale:['Scale artwork','Drag any corner to resize uniformly or an edge midpoint to stretch.']};
  help(button,...descriptions[button.dataset.transformMode]);
 }
 help($('focusDesign'),'Frame artwork','Turn the camera toward the active design so you can inspect its placement.');

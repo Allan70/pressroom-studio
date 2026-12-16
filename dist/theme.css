@@ -1,0 +1,40 @@
+/* Shared design system for Easy AND Pro: one set of tokens, light + dark, one top bar.
+   Palette from the WaterPod reference: sage #DDE3D6 / #909D92, white, greys #E5E5E5 / #DADADA, ink #222527. Type: Lufga (falls back to Outfit). */
+:root{color-scheme:light;
+  --ds-font:"Lufga","Outfit","Urbanist",system-ui,sans-serif;
+  --ds-bg:#E9EBE6;--ds-glow:#fff;--ds-surface:#fff;--ds-surface2:#E5E5E5;--ds-line:#DADADA;
+  --ds-sage:#DDE3D6;--ds-sage2:#909D92;--ds-stage-a:#DDE3D6;--ds-stage-b:#909D92;
+  --ds-text:#222527;--ds-muted:#5d665f;--ds-primary:#222527;--ds-on-primary:#fff;--ds-accent:#56695c;
+  /* map the original Pro variables onto the shared tokens */
+  --cream:var(--ds-bg);--ink:var(--ds-text);--muted:var(--ds-muted);--line:var(--ds-line);--panel:var(--ds-surface);--field:var(--ds-surface2);
+  --stage:var(--ds-sage);--accent:var(--ds-accent);--accent-bg:var(--ds-sage);--green:var(--ds-accent)}
+:root[data-theme=dark]{color-scheme:dark;
+  --ds-bg:#151718;--ds-glow:#262b2d;--ds-surface:#222527;--ds-surface2:#2f3437;--ds-line:#3b4144;
+  --ds-sage:#33403a;--ds-sage2:#909D92;--ds-stage-a:#2c3731;--ds-stage-b:#4b5a51;
+  --ds-text:#E9EBE6;--ds-muted:#a7b2aa;--ds-primary:#DDE3D6;--ds-on-primary:#222527;--ds-accent:#b7c6ba}
+:root[data-theme=light]{color-scheme:light;
+  --ds-bg:#E9EBE6;--ds-glow:#fff;--ds-surface:#fff;--ds-surface2:#E5E5E5;--ds-line:#DADADA;
+  --ds-sage:#DDE3D6;--ds-stage-a:#DDE3D6;--ds-stage-b:#909D92;
+  --ds-text:#222527;--ds-muted:#5d665f;--ds-primary:#222527;--ds-on-primary:#fff;--ds-accent:#56695c;
+  --cream:var(--ds-bg);--ink:var(--ds-text);--muted:var(--ds-muted);--line:var(--ds-line);--panel:var(--ds-surface);--field:var(--ds-surface2);--stage:var(--ds-sage);--accent:var(--ds-accent);--accent-bg:var(--ds-sage)}
+body{font-family:var(--ds-font);color:var(--ds-text);background:radial-gradient(1200px 600px at 20% -10%,var(--ds-glow),transparent 60%),var(--ds-bg)}
+button,input,select,textarea{font-family:inherit}
+/* One top bar in both modes */
+body>header{flex:0 0 auto;height:auto;min-height:68px;max-width:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px clamp(12px,3vw,28px);background:transparent;border:0;position:static;color:var(--ds-text)}
+body>header nav{display:none!important}
+body>header .brand{margin-right:auto;font-weight:400;font-size:24px;color:var(--ds-text)}
+body>header .brandmark{background:var(--ds-primary);color:var(--ds-on-primary)}
+body>header .brandmark span{background:var(--ds-bg);color:var(--ds-text)}
+body>header #bag{min-height:52px;padding:0 22px;border-radius:99px;background:var(--ds-surface);border:0;font-size:17px;color:var(--ds-text);box-shadow:0 2px 10px #0001;cursor:pointer}
+#modeToggle{display:inline-flex;padding:4px;border-radius:99px;background:var(--ds-surface2)}
+#modeToggle button{min-height:44px;padding:0 20px;border:0;border-radius:99px;background:none;color:var(--ds-text);font:inherit;cursor:pointer}
+#modeToggle button[aria-pressed=true]{background:var(--ds-primary);color:var(--ds-on-primary)}
+body>header #themeToggle{min-height:52px;padding:0 18px;border-radius:99px;border:0;background:var(--ds-surface);color:var(--ds-text);display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:16px;cursor:pointer;box-shadow:0 2px 10px #0001}
+body>header #themeToggle svg{width:20px;height:20px;flex:none}
+body>header button:focus-visible{outline:3px solid var(--ds-text);outline-offset:3px}
+@media(max-width:600px){
+  body>header{gap:6px;padding:6px 10px}body>header .brand{font-size:20px}
+  #modeToggle button{min-height:40px;padding:0 12px}
+  body>header #themeToggle{font-size:0;gap:0;width:52px;padding:0;justify-content:center}
+  body>header #bag{padding:0 14px;font-size:15px}
+}

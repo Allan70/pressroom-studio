@@ -1,0 +1,50 @@
+/* Screen-space controls live outside the WebGL render and exported mockups. */
+#scene {position:relative}
+.selection-box {position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden;user-select:none}
+.selection-box[hidden],.selection-box button[hidden] {display:none!important}
+.selection-wire {position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#0863d5;stroke-width:1.5;filter:drop-shadow(0 0 1px white)}
+.selection-wire path+path {stroke-dasharray:4 3;stroke-width:1;opacity:.8}
+#scene .selection-box button {
+ position:absolute;left:0;top:0;display:grid;place-items:center;margin:0;padding:0;
+ box-sizing:border-box;min-width:0;min-height:0;width:28px;height:28px;
+ border:1px solid #125caa;border-radius:50%;background:#fff;color:#094f9e;
+ pointer-events:auto;touch-action:none;cursor:grab;box-shadow:0 1px 5px #16345238;
+}
+#scene .selection-box button svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#scene .selection-box :is([data-handle=uniform],[data-handle=width],[data-handle=height]) {width:14px;height:14px;border-radius:3px;cursor:nwse-resize;border-width:2px}
+#scene .selection-box [data-handle=width] {cursor:ew-resize;border-radius:50%}
+#scene .selection-box [data-handle=height] {cursor:ns-resize;border-radius:50%}
+#scene .selection-box [data-handle=depth] {cursor:ns-resize;background:#e1efff}
+#scene .selection-box [data-handle=stamp] {border-radius:16px;width:62px;height:31px;background:#075dbb;color:white;font:600 14px system-ui;cursor:pointer}
+#scene .selection-box button:is(:hover,:active,:focus-visible) {background:#084fa0;color:white;outline:2px solid white;z-index:2}
+#scene .selection-box button::after {content:"";position:absolute;inset:-4px}
+#scene .selection-box [data-handle=stamp]:disabled {opacity:.6}
+.product-transform {display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
+.product-transform button {padding:8px 12px;border:1px solid var(--ds-line);border-radius:16px;font-size:14px;min-height:40px}
+.product-transform button[aria-pressed=true] {background:var(--ds-primary);color:var(--ds-on-primary)}
+
+/* One box: rounded blue corner brackets and side pills. */
+#scene .selection-box :is([data-handle=uniform],[data-handle=width],[data-handle=height]) {width:24px;height:24px;border:0;background:none;box-shadow:none;outline:0;filter:drop-shadow(0 0 1.5px white)}
+#scene .selection-box [data-handle=uniform]::before {content:"";position:absolute;left:9px;top:9px;width:17px;height:17px;border:solid #0b6fe8;border-width:5px 0 0 5px;border-top-left-radius:11px}
+#scene .selection-box :is([data-handle=width],[data-handle=height])::before {content:"";position:absolute;left:1px;top:9px;width:22px;height:6px;border-radius:3px;background:#0b6fe8}
+#scene .selection-box :is([data-handle=uniform],[data-handle=width],[data-handle=height]):is(:hover,:active,:focus-visible) {background:#0b6fe833;outline:0}
+
+/* Per-size order quantities */
+.order-row [hidden]{display:none!important}
+#sizeGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;border:0;margin:0;padding:0;width:100%;min-width:0}
+#sizeGrid[hidden]{display:none}
+#sizeGrid legend{margin-bottom:6px}
+#sizeGrid label{display:grid;gap:4px;text-align:center}
+#sizeGrid input{width:100%;box-sizing:border-box;min-height:40px;text-align:center;font:inherit}
+
+#layerList .layerIcon{flex:0 0 34px;width:34px;min-width:34px;height:34px;padding:0;display:grid;place-items:center}
+#layerList .layerIcon[aria-pressed=true]{background:var(--ds-primary);color:var(--ds-on-primary)}
+#layerList .layerIcon:disabled{opacity:.35}
+#layerList .layerBar{display:flex;align-items:center;gap:4px}
+#layerList .layerBar>button:first-child{flex:1;min-width:0}
+/* Light theme: a dark backdrop so white products stay visible. */
+:root[data-theme=light] :is(#collection,#products){background:#252c32;color:#fff;border-radius:18px;padding:14px;--muted:#c5ccd6}
+:root[data-theme=light] #collection :is(h2,p,strong,small,label),:root[data-theme=light] #products>button{color:#fff}
+:root[data-theme=light] #products>button{background:#333c45}
+#sizeGrid{grid-template-columns:repeat(auto-fill,minmax(52px,1fr))}
+#sizeGrid label[hidden]{display:none}

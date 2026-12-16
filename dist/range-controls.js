@@ -1,6 +1,7 @@
 const names={scale:'Design size',visualSize:'Artwork size',visualRotation:'Artwork rotation',lightIntensity:'Light intensity',lightAzimuth:'Light direction',lightElevation:'Light height',exposure:'Exposure',cameraAzimuth:'Camera rotation',cameraElevation:'Camera elevation'};
 const controls=[];
 for(const range of document.querySelectorAll('input[type="range"]')){
+ if(range.closest('#layerTools'))continue; // Layer sliders already have labels and readouts.
  const name=names[range.id]||range.id,unit=/Rotation|Azimuth|Elevation/.test(range.id)?'°':/scale|Size/.test(range.id)?'%':'';
  const group=document.createElement('div');group.className='range-control';
  const label=range.closest('label')||document.querySelector('label[for="'+range.id+'"]');

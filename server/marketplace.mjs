@@ -1,3 +1,4 @@
+import {validLayers,validDecoration} from '../dist/layers.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {PRODUCTS} from '../dist/products.js';
 
@@ -25,6 +26,7 @@ export function createMarketplace(store){
   const product=PRODUCTS.find(item=>item.id===input.productID);if(!product)throw fail(400,'Listing product is not available');
   if(!text(input.title,100))throw fail(400,'Listing title must be 1–100 characters');
   const design=input.design;if(!design||design.schema!=='pressroom-design-v1'||design.product!==product.id||!design.surfaces||typeof design.surfaces!=='object'||Array.isArray(design.surfaces))throw fail(400,'A saved Pressroom design for this product is required');
+  if(!Object.values(design.surfaces).every(s=>s&&validDecoration(s.decoration)&&validLayers(s.layers)))throw fail(400,'Invalid layers');
   const serialized=JSON.stringify(design);if(serialized.length>16_000_000)throw fail(413,'Design file is too large');
   if(typeof input.preview!=='string'||!/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(input.preview)||input.preview.length>2_000_000)throw fail(400,'A PNG mockup preview is required');
   const designRevision=createHash('sha256').update(serialized).digest('hex');

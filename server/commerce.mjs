@@ -1,5 +1,7 @@
+import {validLayers,validDecoration} from '../dist/layers.js';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {PRODUCTS} from '../dist/products.js';
+import {unitPrice,sizesFor} from '../dist/pricing.js';
 export const digest=value=>createHash('sha256').update(value).digest('hex');
 const fault=(status,message)=>Object.assign(Error(message),{status});
 const check=(condition,message,status=400)=>{if(!condition)throw fault(status,message)};
@@ -15,22 +17,23 @@ export function validateOrder(input){
  check(text(input.fulfilment.destination,500),'Enter the delivery town and address');
  check(['standard','gift','custom'].includes(input.packaging?.preference),'Choose a packaging preference');
  check(!input.packaging.notes||text(input.packaging.notes,500),'Packaging notes are too long');
- check(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=5,'Choose between one and five designs');
+ check(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=80&&new Set(input.items.map(i=>JSON.stringify(i?.design))).size<=5,'Choose up to five designs and 80 size lines');
  const items=input.items.map(item=>{
   const product=PRODUCTS.find(p=>p.id===item.productID);check(product,'Product not found');
   check(Number.isInteger(item.quantity)&&item.quantity>=1&&item.quantity<=50,'Quantity must be between 1 and 50');
   check(/^#[a-f0-9]{6}$/i.test(item.color),'Choose a product colour');
-  check(product.apparel?['S','M','L','XL','2XL'].includes(item.size):item.size==='One size','Choose a valid product size');
+  check(product.apparel?sizesFor(product).includes(item.size):item.size==='One size','Choose a valid product size');
   check(item.design?.schema==='pressroom-design-v1'&&item.design.product===product.id,'The saved design must match the product');
   check(item.design.surfaces&&typeof item.design.surfaces==='object'&&!Array.isArray(item.design.surfaces),'Design surfaces are required');
   for(const [side,surface]of Object.entries(item.design.surfaces)){
    check(['front','back'].includes(side)&&surface&&['art','text'].includes(surface.mode),'Invalid design surface');
    check(typeof surface.text==='string'&&surface.text.length<=1000,'Invalid design text');
    check(surface.placement&&['x','y','w','h','angle'].every(k=>Number.isFinite(surface.placement[k]))&&surface.placement.w>0&&surface.placement.h>0,'Invalid design placement');
+   check(validDecoration(surface.decoration)&&validLayers(surface.layers),'Invalid design layers');
    check(!surface.image||/^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(surface.image),'Use PNG or JPEG artwork');
   }
   check(typeof item.preview==='string'&&/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(item.preview)&&item.preview.length<=2000000,'A valid design preview is required');
-  return {productID:product.id,title:product.title,quantity:item.quantity,color:item.color,size:item.size,preview:item.preview,design:structuredClone(item.design),designHash:digest(JSON.stringify(item.design)),estimateKES:product.price*item.quantity};
+  return {productID:product.id,title:product.title,quantity:item.quantity,color:item.color,size:item.size,preview:item.preview,design:structuredClone(item.design),designHash:digest(JSON.stringify(item.design)),estimateKES:unitPrice(product,item.design)*item.quantity};
  });
  return {customer:{name:input.customer.name.trim(),email:input.customer.email.trim(),phone:input.customer.phone.trim()},fulfilment:{method:'delivery_quote',city:input.fulfilment.city.trim(),destination:input.fulfilment.destination.trim()},packaging:{preference:input.packaging.preference,notes:input.packaging.notes||''},items};
 }

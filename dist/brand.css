@@ -1,0 +1,23 @@
+/* Pressroom logo — light/dark artwork swaps with the theme */
+.logo{display:block;height:auto;max-width:none;user-select:none;-webkit-user-drag:none}
+.logo-dark{display:none}
+:root[data-theme=dark] .logo-light{display:none}
+:root[data-theme=dark] .logo-dark{display:block}
+
+/* header */
+body>header .brand{display:flex;align-items:center;flex:0 0 auto;padding:0;line-height:0}
+body>header .brand .logo{height:46px;width:auto}
+
+/* startup / loading screen */
+.startup-brand{display:block;line-height:0;font-size:0;letter-spacing:0}
+.startup-brand .logo{height:56px;width:auto;margin:0 auto}
+
+/* footer */
+footer .brand{display:inline-flex;line-height:0}
+footer .brand .logo{height:34px;width:auto}
+
+@media(max-width:540px){
+  body>header .brand .logo{height:34px}
+  .startup-brand .logo{height:44px}
+  footer .brand .logo{height:28px}
+}
