@@ -62,10 +62,9 @@ export function createProjectorControls(bindings){
   const ax=axis(1,0),ay=axis(0,1);
   // Use whichever axis is less foreshortened.
   const tilt=Math.hypot(...ax)>=Math.hypot(...ay)?Math.atan2(ax[1],ax[0]):Math.atan2(ay[1],ay[0])+Math.PI/2;
-  // Easy artwork handles follow the projected design axes. Pro stays upright.
-  const follow=state.mode==='decal' && document.body.classList.contains('easy');
-  const roll=follow?tilt:0;
-  const swapped=!follow && Math.abs(Math.sin(tilt))>Math.SQRT1_2;
+  // Reset the handles when the drag ends, preserving the artwork rotation.
+  const roll=drag?.displayRoll ?? 0;
+  const swapped=Math.abs(Math.sin(tilt-roll))>Math.SQRT1_2;
   const c=Math.cos(roll),s=Math.sin(roll);
   const local=([x,y])=>[(x-cx)*c+(y-cy)*s,(y-cy)*c-(x-cx)*s];
   const screen=(u,v)=>[cx+u*c-v*s,cy+u*s+v*c];
@@ -145,6 +144,9 @@ export function createProjectorControls(bindings){
    d.roll+=Math.atan2(Math.sin(d.angle-a),Math.cos(d.angle-a));d.angle=a;
    let angle=type==='roll'?d.roll:(type==='pitch'?dy:dx)*Math.PI/160;
    if(e.shiftKey||stickySnap)angle=snap(angle,rad);
+   if(type==='roll' && state.mode==='decal' && document.body.classList.contains('easy')){
+    d.displayRoll=-angle;
+   }
    const axis=new Vector3(...({roll:[0,0,1],pitch:[1,0,0],yaw:[0,1,0]})[type]);
    const turn=new Quaternion().setFromAxisAngle(axis,angle);
    next.rotation=(space==='local'?q.multiply(turn):q.premultiply(turn)).normalize().toArray();
@@ -177,7 +179,10 @@ export function createProjectorControls(bindings){
    if(d.target.hasPointerCapture(d.id))d.target.releasePointerCapture(d.id);
    onCursor?.({enabled,mode:'translate',dragging:false});
   }
-  if(d.moved)onEnd();
+  if(d.moved){
+   onEnd();
+   if(document.body.classList.contains('easy'))sync();
+  }
   else if(d.type==='move'&&e?.type==='pointerup')bindings.onTap?.(e);
   invalidate();
  }
