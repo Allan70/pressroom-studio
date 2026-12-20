@@ -62,8 +62,10 @@ export function createProjectorControls(bindings){
   const ax=axis(1,0),ay=axis(0,1);
   // Use whichever axis is less foreshortened.
   const tilt=Math.hypot(...ax)>=Math.hypot(...ay)?Math.atan2(ax[1],ax[0]):Math.atan2(ay[1],ay[0])+Math.PI/2;
-  // The box stays upright; remember which design axis is currently horizontal.
-  const swapped=Math.abs(Math.sin(tilt))>Math.SQRT1_2,roll=0;
+  // Easy artwork handles follow the projected design axes. Pro stays upright.
+  const follow=state.mode==='decal' && document.body.classList.contains('easy');
+  const roll=follow?tilt:0;
+  const swapped=!follow && Math.abs(Math.sin(tilt))>Math.SQRT1_2;
   const c=Math.cos(roll),s=Math.sin(roll);
   const local=([x,y])=>[(x-cx)*c+(y-cy)*s,(y-cy)*c-(x-cx)*s];
   const screen=(u,v)=>[cx+u*c-v*s,cy+u*s+v*c];

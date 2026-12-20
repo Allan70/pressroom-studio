@@ -393,7 +393,10 @@ body.easy #easyStageSlot .viewport-tool[aria-pressed=true] {
 }
 body.easy #easyStageSlot .viewport-tool:focus-visible {outline:2px solid currentColor;outline-offset:-4px}
 body.easy #easyStageSlot .viewport-tool .ui-icon {width:21px;height:21px}
-body.easy #easyStageSlot :is(.tool-divider,#pickFreeSurface),
+/* Direct manipulation replaces the tool buttons in Easy mode. */
+body.easy #easyStageSlot :is(.tool-divider,#pickFreeSurface,[data-navigation],[data-transform-mode]),
+body.easy .easy-app:not(:has([data-slot="1"]:not([hidden]) #layerTools:not([hidden]):not([inert]))) .viewport-tools,
+body.easy #easyStageSlot .view-controls .zoom :is(#zoomIn,#zoomOut),
 body.easy #layers .layer-transform,
 body.easy .easy-app:not(:has([data-slot="1"]:not([hidden]) #layerTools:not([hidden]):not([inert]))) #easyStageSlot :is([data-transform-mode],#focusDesign) {
   display:none!important;
