@@ -1,0 +1,50 @@
+{
+  "name": "pressroom-stage-admin",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "ADMIN_ORIGIN": "https://pressroom-stage-admin.torviantech.com",
+    "FIREBASE_PROJECT_ID": "",
+    "ADMIN_WRITES_ENABLED": "false"
+  },
+  "services": [
+    {
+      "binding": "PRESSROOM_COMMERCE_API",
+      "service": "pressroom-stage-commerce"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PRESSROOM_ADMIN_EVENTS",
+        "class_name": "PressroomAdminEvents"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "PressroomAdminEvents"
+      ]
+    }
+  ],
+  "queues": {
+    "consumers": [
+      {
+        "queue": "pressroom-stage-print-events",
+        "dead_letter_queue": "pressroom-stage-print-events-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3
+      }
+    ]
+  }
+}

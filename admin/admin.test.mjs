@@ -52,3 +52,26 @@ test('consumer acknowledges only after Neon and the durable projection succeed',
  await consume({messages:[m(job),m({...job,id:'incorrect'})]},env,async()=>history.push('db'));assert.deepEqual(history,['db','hub','ack','retry']);
  history=[];await consume({messages:[m(job)]},env,async()=>{throw Error('Database unavailable.');});assert.deepEqual(history,['retry']);
 });
+
+test('staging is closed by default and cannot bind to production commerce or payments', async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+ const [admin,commerce]=await Promise.all([read('./wrangler.stage.jsonc'),read('../server/wrangler.stage.jsonc')]);
+ for(const config of [admin,commerce]){
+  assert.match(config.name,/^pressroom-stage-/);
+  assert.equal(config.workers_dev,false);
+  assert.equal(config.preview_urls,false);
+  assert.equal(config.route,undefined);
+  assert.equal(config.routes,undefined);
+ }
+ assert.deepEqual(admin.services,[{binding:'PRESSROOM_COMMERCE_API',service:commerce.name}]);
+ assert.equal(admin.vars.ADMIN_WRITES_ENABLED,'false');
+ assert.equal(commerce.vars.PAYMENTS_ENABLED,'false');
+ assert.equal(commerce.services,undefined);
+ assert.equal(commerce.triggers,undefined);
+ const [consumer]=admin.queues.consumers;
+ const [producer]=commerce.queues.producers;
+ assert.match(consumer.queue,/^pressroom-stage-/);
+ assert.equal(consumer.queue,producer.queue);
+ assert.equal(consumer.dead_letter_queue,consumer.queue+'-dlq');
+});
