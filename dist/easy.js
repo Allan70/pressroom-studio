@@ -155,12 +155,16 @@ const sw = el('div', '', '<button type="button" data-mode="easy">Easy</button><b
 sw.id = 'modeToggle'; sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Interface mode');
 q('header').insertBefore(sw, $('bag')); q('header').insertBefore($('themeToggle'), $('bag'));
 function setMode(m, save = true) {
+  const changed=save && (m==='easy')!==body.classList.contains('easy');
+  if(changed)document.dispatchEvent(new Event('mode-changing'));
   m === 'pro' ? leave() : enter();
+  if(changed)document.dispatchEvent(new Event('mode-changed'));
   sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
   if (save) try { localStorage.setItem('pressroom-mode', m) } catch { }
 }
 sw.onclick = e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode) };
 let saved = 'easy'; try { saved = localStorage.getItem('pressroom-mode') || 'easy' } catch { }
+if(new URLSearchParams(location.search).get('editor')==='pro')saved='pro';
 setMode(saved === 'pro' ? 'pro' : 'easy', false);
 // Shared theme: the 3D backdrop follows light/dark in BOTH modes (until the user picks their own backdrop)
 let userBg = false;

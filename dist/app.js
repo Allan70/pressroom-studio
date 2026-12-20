@@ -16,6 +16,119 @@ const $=id=>document.getElementById(id);
 const history=new EditHistory(50,true);let historyReady=false,historyApplying=false,historyTimer=0,historyGesture=false,queuedHistoryActions=[];
 const autosave=new ProjectAutosave({onStatus:message=>{if($('autosaveStatus'))$('autosaveStatus').textContent=message}});
 let autosaveTimer=0,projectLoading=false,manualSaving=false;
+const easyMode=()=>document.body.classList.contains('easy');
+const live=typeof BroadcastChannel==='function'?new BroadcastChannel('pressroom-pro-v1'):{postMessage(){}};
+let syncing=false,dirty=false,waiting=false,conflict=false;
+const recover=autosave.restore.bind(autosave);
+autosave.restore=async()=>easyMode()?null:recover();
+function notifyConflict(){
+ conflict=true;
+ $('autosaveStatus').textContent='Newer session in another tab';
+ sessionButton.textContent='Resolve changes';
+}
+const sessionButton=document.createElement('button');
+sessionButton.type='button';
+sessionButton.textContent='Open linked tab';
+const reset=document.createElement('button');
+reset.type='button';
+reset.textContent='Reset artwork';
+reset.style.cssText='display:block;margin:18px auto 0;padding:10px 16px;border:1px solid var(--ds-line);border-radius:24px;background:var(--ds-surface);color:var(--ds-text);cursor:pointer';
+const busySession=()=>!historyReady||projectLoading||manualSaving||historyApplying||restoring||historyGesture||$('scene').getAttribute('aria-busy')==='true';
+async function receive(force=false){
+ if(easyMode())return;
+ if(syncing){setTimeout(()=>receive(force),400);return}
+ if(busySession()||historyTimer){
+  if(!waiting){waiting=true;setTimeout(()=>{waiting=false;receive(force)},400)}
+  return;
+ }
+ syncing=true;
+ try{
+  await autosave.queue.catch(()=>{});
+  const record=await autosave.store.read();
+  if(!record?.state&&autosave.version==='entering-pro'){
+   autosave.version=null;scheduleAutosave();return;
+  }
+  if(!record?.state||(!force&&(record.version??null)===autosave.version))return;
+  if(easyMode())return;
+  if(!force&&(dirty||historyTimer||busySession()))return notifyConflict();
+  clearTimeout(autosaveTimer);autosaveTimer=0;
+  projectLoading=true;
+  try{
+   await applyHistoryState(record.state);
+   autosave.version=record.version;
+   autosave.handle=record.handle||null;
+   history.push(captureHistoryState());historyStatus();
+   dirty=conflict=false;
+   sessionButton.textContent='Open linked tab';
+   $('autosaveStatus').textContent='Synced';
+  }finally{projectLoading=false}
+ }catch{toast('Could not sync this session.')}
+ finally{syncing=false}
+}
+live.onmessage=()=>receive();
+autosave.onConflict=notifyConflict;
+autosave.onSaved=()=>{
+ if(!autosaveTimer)dirty=false;
+ live.postMessage('saved');
+};
+sessionButton.onclick=async()=>{
+ if(busySession()||syncing)return;
+ if(conflict){
+  if(confirm('Load the saved Pro session and discard changes in this tab?'))await receive(true);
+  else if(confirm('Use this design instead? This replaces the saved browser session.')){
+   const record=await autosave.store.read();
+   autosave.version=record?.version??null;autosave.handle=null;
+   conflict=false;sessionButton.textContent='Open linked tab';
+   await saveProgress();
+  }
+  return;
+ }
+ const tab=window.open('about:blank','_blank');
+ if(!tab)return toast('Allow pop-ups to open a linked tab.');
+ try{
+  commitHistory();
+  const saved=await saveProgress();
+  if(!saved?.browserSaved)throw Error();
+  const url=new URL(location.href);url.searchParams.set('editor','pro');
+  tab.opener=null;tab.location.replace(url.href);
+ }catch{tab.close();toast('Could not save the session. Check browser storage.')}
+};
+reset.onclick=async()=>{
+ if(busySession()||syncing)return toast('Wait for the current edit to finish.');
+ if(!confirm('Remove all pictures, words and stamps from both sides of every item in this session? Your bag and saved projects will stay unchanged.'))return;
+ finishLayerTransform();
+ commitHistory();
+ const blank=captureHistoryState();
+ blank.surfaces={};
+ try{
+  await applyHistoryState(blank);
+  commitHistory();
+  toast('Artwork cleared. Undo to restore it.');
+ }catch{toast('Could not reset artwork.')}
+};
+document.addEventListener('studio-ready',()=>{
+ $('saveProject').after(sessionButton);
+ document.querySelector('.easy-body [data-slot="1"]').append(reset);
+ if(!easyMode()){
+  clearTimeout(autosaveTimer);autosaveTimer=0;dirty=false;
+  receive();
+ }
+});
+document.addEventListener('mode-changing',()=>{
+ if(!easyMode()&&historyReady){
+  commitHistory();
+  if(dirty&&!conflict){const p=projectPayload();autosave.save(p.workspace,p)}
+ }
+});
+document.addEventListener('mode-changed',()=>{
+ if(!historyReady)return;
+ if(easyMode()){clearTimeout(autosaveTimer);autosaveTimer=0;return}
+ dirty=true;
+ // Keep the Easy design until the user chooses which version to continue.
+ autosave.handle=null;
+ autosave.version='entering-pro';
+ receive();
+});
 let mapEditor,textStyle={...TEXT_DEFAULTS};const productColors={};let savedColours=[];
 try{const stored=JSON.parse(sessionStorage.getItem('pressroom-colours-v1')||'{}');savedColours=Array.isArray(stored.saved)?[...new Set(stored.saved.filter(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)).map(c=>c.toLowerCase()))]:[];for(const [id,c] of Object.entries(stored.products||{}))if(products.some(p=>p.id===id)&&Array.isArray(c)&&/^#[0-9a-f]{6}$/i.test(c[1]))productColors[id]=[String(c[0]),c[1]]}catch{}
 let colourSaveTimer;
@@ -505,13 +618,15 @@ function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.
 async function capture(){if(!engine||!currentPlacement||$('scene').getAttribute('aria-busy')==='true'){toast('Your merchandise is still loading.');return}await flushArtwork();$('capture').disabled=true;$('capture').textContent='Creating your mockup…';try{const blob=await engine.capture({width:+$('exportSize').value,ratio:+$('exportRatio').value,transparent:$('exportTransparent').checked});if(!blob)throw Error('Capture failed');if(captureURL)URL.revokeObjectURL(captureURL);captureURL=URL.createObjectURL(blob);modal('Your vision, captured.',`<img class="capture-preview" id="capturedImage" alt="Your custom merchandise mockup"><div class="capture-actions"><button id="downloadCapture" class="primary">Download PNG</button><button id="shareCapture" class="secondary">Share image</button></div><p class="panel-help" id="shareHelp">Review the image before sharing. If image sharing is unavailable in this browser, download the PNG and send it in your favourite app.</p>`);$('capturedImage').src=captureURL;$('downloadCapture').onclick=()=>downloadBlob(blob,'pressroom-'+product.id+'-mockup.png');const f=new File([blob],'pressroom-'+product.id+'.png',{type:'image/png'});if(!navigator.canShare?.({files:[f]})){$('shareCapture').disabled=true;$('shareCapture').textContent='Download to share'}else $('shareCapture').onclick=async()=>{try{await navigator.share({files:[f],title:'My Pressroom design'})}catch(e){if(e.name!=='AbortError')toast('Sharing is unavailable. Download the PNG instead.')}}}catch(e){toast('Could not create the image. Try a smaller export.');console.error(e)}finally{$('capture').disabled=false;$('capture').innerHTML='<img src="assets/icons/camera.svg" alt="">Preview my mockup'}}
 $('capture').onclick=capture;save=()=>{gotoStep('share');capture()};
 function projectPayload(){snapshotSurface(false);return {schema:'pressroom-design-v1',name:projectName($('projectName').value),product:product.id,color:color[1],surfaces:artByProduct[product.id],scene:sceneValues(),camera:engine.getState().camera,export:{ratio:$('exportRatio').value,width:$('exportSize').value,transparent:$('exportTransparent').checked},workspace:captureHistoryState()}}
-function scheduleAutosave(){if(!historyReady||historyApplying||projectLoading)return;if($('autosaveStatus'))$('autosaveStatus').textContent='Unsaved changes';clearTimeout(autosaveTimer);autosaveTimer=setTimeout(saveProgress,700)}
+function scheduleAutosave(){if(easyMode()||conflict||!historyReady||historyApplying||projectLoading)return;if($('autosaveStatus'))$('autosaveStatus').textContent='Unsaved changes';clearTimeout(autosaveTimer);autosaveTimer=setTimeout(saveProgress,700)}
 async function saveProgress(){
  clearTimeout(autosaveTimer);autosaveTimer=0;if(!historyReady||historyApplying||projectLoading||restoring||$('scene').getAttribute('aria-busy')==='true')return;
+ if(easyMode()||conflict||syncing)return;
  await flushArtwork();if(projectLoading||historyApplying)return;
  const payload=projectPayload();return autosave.save(payload.workspace,payload);
 }
 $('saveDesign').onclick=async()=>{
+ if(easyMode()||conflict)return toast('Use Pro and resolve any session changes first.');
  if(manualSaving)return;
  if(!currentPlacement||$('scene').getAttribute('aria-busy')==='true'){toast('Your merchandise is still loading.');return}
  manualSaving=true;
@@ -523,12 +638,14 @@ $('saveDesign').onclick=async()=>{
   }
   await flushArtwork();$('projectName').value=projectName($('projectName').value);updateProjectTitle();
   const payload=projectPayload(),result=await autosave.save(payload.workspace,payload);
+  if(result.conflict)return;
   if(!window.showSaveFilePicker){downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),projectFilename(payload.name));toast('Project downloaded · progress autosaves in this browser')}
   else toast(result.fileSaved?'Project saved · future edits autosave to this file':'Progress saved in browser. File could not be updated; try Save project again.');
  }catch(error){if(error.name!=='AbortError')toast('Could not save the file. Use Save project to try again.')}finally{manualSaving=false}
 };
 let openingHandle=null;
 document.addEventListener('open-project',async()=>{
+ if(easyMode())return toast('Open saved projects in Pro.');
  if(!window.showOpenFilePicker){$('loadDesign').click();return}
  try{const [handle]=await window.showOpenFilePicker({types:[{description:'Pressroom project',accept:{'application/json':['.json']}}],multiple:false});openingHandle=handle;await $('loadDesign').onchange({target:{files:[await handle.getFile()],value:''}})}catch(error){openingHandle=null;if(error.name!=='AbortError')toast('Could not open the project file.')}
 });
@@ -615,7 +732,7 @@ function captureHistoryState(){
  return {name:projectName($('projectName').value),product:product.id,color:[...color],colours:Object.fromEntries(Object.entries(productColors).map(([id,c])=>[id,[...c]])),savedColours:[...savedColours],surfaces:copyBanks(artByProduct),side:activeSurface,scene:sceneValues(),quantity:Math.max(1,Math.min(99,totalQty())),size:$('size').value,sizes:{...sizeQty},export:{ratio:$('exportRatio').value,width:$('exportSize').value,transparent:$('exportTransparent').checked}};
 }
 function historyStatus(){for(const [id,enabled] of [['undoEdit',history.canUndo],['redoEdit',history.canRedo]])if($(id))$(id).disabled=historyApplying||$('scene').getAttribute('aria-busy')==='true'||!enabled;}
-function commitHistory(){clearTimeout(historyTimer);historyTimer=0;if(!historyReady||historyApplying||restoring||$('scene').getAttribute('aria-busy')==='true')return;const changed=history.push(captureHistoryState());historyStatus();if(changed)scheduleAutosave()}
+function commitHistory(){clearTimeout(historyTimer);historyTimer=0;if(!historyReady||historyApplying||restoring||$('scene').getAttribute('aria-busy')==='true')return;const changed=history.push(captureHistoryState());historyStatus();if(changed){dirty=true;scheduleAutosave()}}
 function scheduleHistory(){if(!historyReady||historyApplying||historyGesture)return;clearTimeout(historyTimer);historyTimer=setTimeout(commitHistory,300)}
 async function applyHistoryState(state){
  const focused=document.activeElement;if(focused?.matches('input,textarea,select'))focused.blur();
@@ -660,5 +777,9 @@ document.addEventListener('reset-artwork-size',()=>{
  place({w:spec.w,h:spec.h});redraw();
 });
 
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveProgress()});
+document.addEventListener('visibilitychange',()=>{
+ if(easyMode())return;
+ if(document.hidden){if(autosaveTimer||dirty)saveProgress()}
+ else receive();
+});
 window.addEventListener('beforeunload',event=>{if(autosaveTimer){event.preventDefault();event.returnValue='';saveProgress()}});
