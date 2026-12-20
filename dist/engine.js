@@ -177,28 +177,55 @@ surfaceMaps.set(key,{signature,map});return map}
  function normaliseAnchor(value){if(!validAnchor(value))return null;const result={point:[...value.point],normal:new T.Vector3(...value.normal).normalize().toArray()};if(Array.isArray(value.wrapRadii)&&value.wrapRadii.length===2&&value.wrapRadii.every(v=>Number.isFinite(v)&&v>0&&v<100))result.wrapRadii=[...value.wrapRadii];if(value.free){result.free=true;result.depthMm=T.MathUtils.clamp(Number(value.depthMm)||20,.1,500);result.offsetMm=T.MathUtils.clamp(Number(value.offsetMm)||0,-100,100);if(Number.isInteger(value.meshIndex)&&value.meshIndex>=0&&value.meshIndex<meshes.length)result.meshIndex=value.meshIndex;if(Array.isArray(value.quaternion)&&value.quaternion.length===4&&value.quaternion.every(Number.isFinite)&&Math.hypot(...value.quaternion)>.01){const q=new T.Quaternion(...value.quaternion).normalize();result.quaternion=q.toArray();result.normal=new T.Vector3(0,0,1).applyQuaternion(q).toArray()}}return result}
  // Sample the same texture coordinates as the renderer. A transparent pixel
  // lets the pointer reach artwork underneath, even on a curved wrap.
+ let lastPick=null;
  function pickArtwork(e){
   const rect=renderer.domElement.getBoundingClientRect(),ray=new T.Raycaster();
   ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2),camera);
   decals.updateMatrixWorld(true);
   const front=ray.intersectObjects(meshes.filter(m=>!m.name.includes('Epoxy_Dome')),false)[0];
   const hits=ray.intersectObjects(decals.children.filter(m=>m.visible&&m.userData.printSide),false);
-  let best=null;
+  const candidates=new Map();
   for(const hit of hits){
    if(front&&hit.distance>front.distance+.002)continue;
    const obj=hit.object,frame=obj.userData.wrapFrame,material=obj.material;
    const map=material.uniforms?.artwork?.value||material.map;
    const local=rig.worldToLocal(hit.point.clone());
    const d=obj.geometry.getAttribute('decalUV'),f=obj.material.uniforms;
-   const [u,v]=d?(()=>{const x=d.getX(hit.face.a)-f.offset.value.x,y=d.getY(hit.face.a)-f.offset.value.y,c=f.cs.value;return [.5+(c.x*x+c.y*y)/f.dimensions.value.x,.5+(c.x*y-c.y*x)/f.dimensions.value.y]})():obj.userData.plane?obj.userData.plane.uv(local):frame?wrapUV(local,material.uniforms.wrapCenter.value,frame):[hit.uv.x,hit.uv.y];
+   let u,v;
+   if(d){
+    // Interpolate the same three components used by the unwrap shader.
+    const pos=obj.geometry.getAttribute('position');
+    const point=obj.worldToLocal(hit.point.clone());
+    const weights=T.Triangle.getBarycoord(point,
+     ...[hit.face.a,hit.face.b,hit.face.c].map(i=>new T.Vector3().fromBufferAttribute(pos,i)),
+     new T.Vector3());
+    if(!weights)continue;
+    const sample=key=>weights.x*d[key](hit.face.a)+weights.y*d[key](hit.face.b)+weights.z*d[key](hit.face.c);
+    if(sample('getZ')<.999)continue;
+    const x=sample('getX')-f.offset.value.x,y=sample('getY')-f.offset.value.y,c=f.cs.value;
+    u=.5+(c.x*x+c.y*y)/f.dimensions.value.x;
+    v=.5+(c.x*y-c.y*x)/f.dimensions.value.y;
+   }else{
+    [u,v]=obj.userData.plane?obj.userData.plane.uv(local):frame?wrapUV(local,material.uniforms.wrapCenter.value,frame):[hit.uv.x,hit.uv.y];
+   }
    if(!(u>=0&&u<=1&&v>=0&&v<=1))continue;
    const image=map.image;
    const x=Math.min(image.width-1,Math.floor(u*image.width));
    const y=Math.min(image.height-1,Math.floor((map.flipY?1-v:v)*image.height));
    if(!image.getContext('2d').getImageData(x,y,1,1).data[3])continue;
-   if(!best||obj.renderOrder>best.renderOrder)best=obj;
+   const side=obj.userData.printSide,index=obj.renderOrder-1;
+   candidates.set(side+':'+index,{side,index});
   }
-  if(best)onLayerPick?.(best.userData.printSide,best.renderOrder-1);
+  const ordered=[...candidates.values()].sort((a,b)=>b.index-a.index);
+  if(!ordered.length){lastPick=null;return}
+  const side=ordered[0].side;
+  const indices=ordered.filter(item=>item.side===side).map(item=>item.index);
+  const signature=side+':'+indices.join(',');
+  const now=performance.now();
+  const repeat=lastPick?.signature===signature&&now-lastPick.time<1500&&
+   Math.hypot(e.clientX-lastPick.x,e.clientY-lastPick.y)<10;
+  lastPick={signature,time:now,x:e.clientX,y:e.clientY};
+  onLayerPick?.(side,indices,repeat);
  }
  let tap=null;
  const viewport=renderer.domElement;
