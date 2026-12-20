@@ -1,0 +1,54 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createAdmin} from './server.mjs';
+import {consume,handle,verifyFirebaseStaff} from './worker.mjs';
+
+test('local admin demo loads, protects its gateway and advances a paid order without a charge',async t=>{
+ const server=createAdmin({demo:true}).listen(0,'127.0.0.1'); await once(server,'listening');t.after(()=>server.close());
+ const base='http://127.0.0.1:'+server.address().port;const h={'X-Pressroom-Console':'1'};
+ for(const asset of ['/','/console.css','/console.js'])assert.equal((await fetch(base+asset)).status,200);
+ assert.equal((await fetch(base+'/api/admin/orders')).status,403);
+ assert.equal((await fetch(base+'/api/admin/orders',{headers:{...h,Origin:'https://unrelated.example'}})).status,403);
+ assert.equal((await fetch(base+'/api/orders',{headers:h})).status,404);
+ const orders=await (await fetch(base+'/api/admin/orders',{headers:h})).json();
+ const order=orders.find(x=>x.status==='paid');assert.ok(order);assert.equal(order.customer,undefined);
+ const updated=await fetch(base+'/api/admin/orders/'+order.id+'/fulfil',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({status:'production',note:'Printing started.'})});
+ assert.equal(updated.status,200);assert.equal((await updated.json()).status,'production');
+});
+const origin='https://admin.example';
+const headers={'X-Pressroom-Console':'1',Authorization:'Bearer fake'};
+const staff=async()=>({uid:'staff',expiry:Math.floor(Date.now()/1000)+600});
+const config={ADMIN_ORIGIN:origin,FIREBASE_PROJECT_ID:'pressroom-test',PRESSROOM_STAFF_UIDS:'staff',FIREBASE_WEB_API_KEY:'firebase-key'};
+function token(claims={}){const t=Math.floor(Date.now()/1000);return 'header.'+Buffer.from(JSON.stringify({aud:'pressroom-test',iss:'https://securetoken.google.com/pressroom-test',sub:'staff',exp:t+300,auth_time:t-30,...claims})).toString('base64url')+'.sig';}
+test('Firebase must validate the original token for an approved, verified, enabled staff account', async()=>{
+ const request=(value)=>new Request(origin+'/api/session',{headers:{Authorization:'Bearer '+value}});
+ let calls=0;
+ const lookup=async(url,init)=>{calls++;assert.match(url,/accounts:lookup/);assert.ok(JSON.parse(init.body).idToken);return Response.json({users:[{localId:'staff',emailVerified:true}]});};
+ for(const value of [token({aud:'other'}),token({exp:1}),token({firebase:{tenant:'other'}})])assert.equal(await verifyFirebaseStaff(request(value),config,lookup),401);
+ assert.equal(await verifyFirebaseStaff(request(token({sub:'shopper'})),config,lookup),403);assert.equal(calls,0);
+ assert.equal((await verifyFirebaseStaff(request(token()),config,lookup)).uid,'staff');
+ assert.equal(await verifyFirebaseStaff(request(token()),config,async()=>Response.json({users:[{localId:'staff',emailVerified:true,disabled:true}]})),403);
+ assert.equal(await verifyFirebaseStaff(request(token()),config,async()=>Response.json({error:{}},{status:400})),401);
+});
+test('Worker exposes no payment passthrough and defaults to read-only',async()=>{
+ const env={...config,PRESSROOM_ADMIN_TOKEN:'internal-secret',PRESSROOM_COMMERCE_API:{fetch:async req=>{
+  assert.equal(req.headers.get('Authorization'),'Bearer internal-secret');
+  return Response.json([{id:'1',customer:{name:'Demo',email:'private@example.test'},items:[]}]);
+ }}};
+ const request=(path,opts={})=>new Request(origin+path,{headers,...opts});
+ assert.equal((await handle(request('/api/admin/orders'),env,async()=>401)).status,401);
+ assert.equal((await handle(request('/api/admin/payments/check'),env,staff)).status,404);
+ const r=await handle(request('/api/admin/orders'),env,staff);const d=await r.json();assert.equal(d[0].name,'Demo');assert.equal(d[0].customer,undefined);assert.equal(r.headers.get('Cache-Control'),'no-store');
+ assert.equal((await handle(request('/api/admin/orders/00000000-0000-4000-8000-000000000001/fulfil',{method:'POST'}),env,staff)).status,403);
+ assert.equal((await handle(request('/api/live',{headers:{Origin:'https://unrelated.example',Upgrade:'websocket'}}),env,staff)).status,403);
+});
+test('consumer acknowledges only after Neon and the durable projection succeed',async()=>{
+ const orderId='00000000-0000-4000-8000-000000000001';
+ const job={v:1,id:orderId+':paid',orderId,status:'paid'};
+ let history=[];
+ const m=body=>({body,ack:()=>history.push('ack'),retry:()=>history.push('retry')});
+ const env={PRESSROOM_ADMIN_EVENTS:{idFromName:x=>x,get:()=>({fetch:async()=>{history.push('hub');return Response.json({ok:true});}})}};
+ await consume({messages:[m(job),m({...job,id:'incorrect'})]},env,async()=>history.push('db'));assert.deepEqual(history,['db','hub','ack','retry']);
+ history=[];await consume({messages:[m(job)]},env,async()=>{throw Error('Database unavailable.');});assert.deepEqual(history,['retry']);
+});
