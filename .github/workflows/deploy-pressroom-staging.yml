@@ -24,12 +24,15 @@ jobs:
       - run: npm run test:admin
       - run: node --test server/commerce.test.mjs server/layers.test.mjs
       - run: node admin/worker-smoke.mjs
-      - name: Build both staging targets without deploying
+      - name: Build the complete and bootstrap staging targets without deploying
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: |
           server/node_modules/.bin/wrangler deploy --dry-run --config server/wrangler.stage.jsonc --outdir "$RUNNER_TEMP/pressroom-stage-commerce"
           server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.stage.jsonc --outdir "$RUNNER_TEMP/pressroom-stage-admin"
+          node admin/staging-bootstrap.mjs
+          server/node_modules/.bin/wrangler deploy --dry-run --config server/wrangler.stage.bootstrap.json --outdir "$RUNNER_TEMP/pressroom-bootstrap-commerce"
+          server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.stage.bootstrap.json --outdir "$RUNNER_TEMP/pressroom-bootstrap-admin"
   deploy:
     needs: validate
     runs-on: ubuntu-latest
@@ -60,7 +63,7 @@ jobs:
           npm run build --prefix admin
           npm ci --prefix server
       - if: steps.gate.outputs.enabled == 'true'
-        name: Deploy only the two private staging Workers
+        name: Bootstrap only the two private staging Workers (queues disconnected)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.PRESSROOM_STAGE_CF_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRESSROOM_STAGE_CF_API_TOKEN }}
@@ -71,5 +74,6 @@ jobs:
             echo "::error::Staging deploy credential, account ID, and isolated Firebase project must be configured."
             exit 1
           fi
-          server/node_modules/.bin/wrangler deploy --config server/wrangler.stage.jsonc
-          server/node_modules/.bin/wrangler deploy --config admin/wrangler.stage.jsonc --var "FIREBASE_PROJECT_ID:$STAGING_FIREBASE_PROJECT"
+          node admin/staging-bootstrap.mjs
+          server/node_modules/.bin/wrangler deploy --config server/wrangler.stage.bootstrap.json
+          server/node_modules/.bin/wrangler deploy --config admin/wrangler.stage.bootstrap.json --var "FIREBASE_PROJECT_ID:$STAGING_FIREBASE_PROJECT"

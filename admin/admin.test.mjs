@@ -119,3 +119,20 @@ test('Google sign-in uses memory persistence and opens admin only after Worker a
  await assert.rejects(getToken,/Sign in again/);
  assert.equal(current,null);
 });
+
+test('private bootstrap retains stage service and assets but removes queue configuration', async () => {
+ const {bootstrapConfig}=await import('./staging-bootstrap.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+ const [admin,commerce]=await Promise.all([read('./wrangler.stage.jsonc'),read('../server/wrangler.stage.jsonc')]);
+ const a=bootstrapConfig(admin,'admin'),c=bootstrapConfig(commerce,'commerce');
+ assert.equal(a.queues,undefined); assert.equal(c.queues,undefined);
+ assert.equal(c.vars.PRINT_EVENTS_ENABLED,'false');
+ assert.equal(commerce.vars.PRINT_EVENTS_ENABLED,'true');
+ assert.deepEqual(a.services,admin.services);
+ assert.deepEqual(a.assets,admin.assets);
+ assert.deepEqual(c.migrations,commerce.migrations);
+ assert.throws(()=>bootstrapConfig({...admin,routes:[]},'admin'),/closed/);
+ assert.throws(()=>bootstrapConfig({...admin,services:[{binding:'PRESSROOM_COMMERCE_API',service:'pressroom-commerce'}]},'admin'),/staging-only/);
+ assert.throws(()=>bootstrapConfig({...commerce,vars:{...commerce.vars,PAYMENTS_ENABLED:'true'}},'commerce'),/without payments/);
+});

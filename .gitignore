@@ -12,3 +12,6 @@ server/secrets/
 *.sqlite-wal
 
 admin/public/firebase.bundle.js
+
+/admin/wrangler.stage.bootstrap.json
+/server/wrangler.stage.bootstrap.json
