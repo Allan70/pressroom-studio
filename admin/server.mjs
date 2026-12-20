@@ -12,7 +12,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 function demoUpstream() {
   const now = Date.now();
   const orders = ['quote_requested','paid','production','dispatched','delivered'].map((status,i) => ({
-    id: '00000000-0000-4000-8000-00000000000'+i, status, createdAt: now - i * 86400000, events:[{status,at:now - i * 86400000}],
+    id: '0000000'+(i+1)+'-0000-4000-8000-000000000000', status, createdAt: now - i * 86400000, events:[{status,at:now - i * 86400000}],
     customer:{name:['Mara Studio','Fieldwork Club','Frame & Form','Northline','Press Lab'][i],email:'sample@example.test',phone:''},
     fulfilment:{city:['Nairobi','Eldoret','Nakuru','Nairobi','Kisumu'][i],destination:'Demo destination'},
     items:[{title:PRODUCTS[i % PRODUCTS.length].title,quantity:i+2,color:'Natural',size:'M'}],

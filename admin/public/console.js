@@ -21,8 +21,8 @@ async function api(path,body){
   const result=await response.json();if(!response.ok)throw Error(result.error||'Could not load Pressroom.');return result;
 }
 function table(columns,rows){
- const wrap=el('div',null,'tw');wrap.tabIndex=0;wrap.setAttribute('aria-label','Scrollable results');const t=el('table');const head=el('thead');const headings=el('tr');for(const title of columns){const th=el('th',title);th.scope='col';headings.append(th);}head.append(headings);const body=el('tbody');
- for(const values of rows){const tr=el('tr');for(const val of values){const td=el('td');td.append(val instanceof Node?val:document.createTextNode(String(val??'')));tr.append(td);}body.append(tr);}
+ const wrap=el('div',null,'tw');wrap.tabIndex=0;wrap.setAttribute('aria-label','Scrollable results');const t=el('table');t.setAttribute('role','table');const head=el('thead');head.setAttribute('role','rowgroup');const headings=el('tr');headings.setAttribute('role','row');for(const title of columns){const th=el('th',title);th.scope='col';th.setAttribute('role','columnheader');headings.append(th);}head.append(headings);const body=el('tbody');body.setAttribute('role','rowgroup');
+ for(const values of rows){const tr=el('tr');tr.setAttribute('role','row');for(const [index,val] of values.entries()){const td=el('td');td.setAttribute('role','cell');td.dataset.label=columns[index];td.append(val instanceof Node?val:document.createTextNode(String(val??'')));tr.append(td);}body.append(tr);}
  t.append(head,body);wrap.append(t);return wrap;
 }
 function stats(orders){

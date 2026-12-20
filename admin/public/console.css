@@ -32,3 +32,13 @@ dialog{margin:0 0 0 auto;height:100dvh;max-height:none;width:min(480px,100%);bor
 @media(max-width:760px){.side{flex-wrap:wrap;gap:5px 12px;border-right:0;border-bottom:1px solid var(--line);overflow:visible}.side nav{width:100%;overflow-x:auto;padding:2px 0}.grp+.grp{margin-top:0}.foot{display:none}.stats div:nth-child(even){border-right:0}.stats div:nth-last-child(2){border-bottom:0}.top{margin-bottom:14px}.top .btn{min-height:36px}.tw table{min-width:540px}#df{padding:16px}}
 .signin{max-width:400px;border:1px solid var(--line);border-radius:10px;padding:20px;margin-top:18px}.signin h2{font-size:21px;letter-spacing:-.03em}.signin .btn{justify-self:start}
 @media(max-width:760px){.side:has(#signout:not([hidden])) .foot{display:block;position:absolute;right:12px;top:6px}.side .foot .who{display:none}}
+@media(max-width:520px){
+ .side nav,.grp{flex-wrap:wrap}.side nav{overflow:visible}.side nav a{min-height:34px;padding:0 8px}
+ .tw{overflow:visible;border:0}.tw table,.tw tbody{display:block;min-width:0}.tw thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .tw tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;border:1px solid var(--line);border-radius:10px;margin:10px 0;padding:12px}
+ .tw td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere}
+ .tw td::before{display:block;content:attr(data-label);color:var(--mute);font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+ .tw td[data-label=Action]::before{display:none}
+ .tw td[data-label=Action]{grid-column:1 / -1}
+ .tw td[data-label=Action] button{min-height:38px}
+}
