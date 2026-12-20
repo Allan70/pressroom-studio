@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id), q = s => document.querySelector(s);
 const html = document.documentElement, body = document.body;
 const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e };
-const STEPS = [['Pick your item', 'Choose a colour and browse the products.'], ['Add your design', 'Add pictures and text in layers.'], ['Ready to buy?', 'Check it, then tap Buy.']];
+const STEPS = [['Pick your item', 'Choose a colour and browse the products.'], ['Add your design', 'Add pictures and words. Each one becomes a layer.'], ['Ready to buy?', 'Check it, then tap Buy.']];
 
 // ---------- reversible helpers ----------
 let moved = [], undo = [];
@@ -17,7 +17,7 @@ const app = el('div', 'easy-app', `
   <div class="easy-dots" id="easyDots">${STEPS.map(() => '<i></i>').join('')}</div>
   <p class="easy-count" id="easyCount"></p><h1 id="easyTitle" tabindex="-1"></h1><p class="easy-hint" id="easyHint"></p>
   <div data-slot="0"><div class="easy-now">Colour: <b id="easyColour"></b></div></div>
-  <div data-slot="1"></div>
+  <div data-slot="1"><h3>What do you want to add?</h3></div>
   <div data-slot="2"><p class="easy-sum" id="easySum"></p><div id="easySizes" class="easy-chips" role="group" aria-label="Size"></div></div>
 </div><div class="easy-nav"><button id="easyBack" class="easy-ghost">Back</button><button id="easyNext" class="easy-primary">Next</button></div></section>`);
 q('main').prepend(app);
@@ -46,6 +46,16 @@ function syncChips() {
   const side = $('printSide'); if (side && side.options[1]) $('easySide').hidden = side.options[1].hidden || side.options[1].disabled;
 }
 
+for(const id of ['front','back']){
+  $(id).addEventListener('click',()=>{
+    const side=$('printSide');
+    if(body.classList.contains('easy') && side.value!==id){
+      side.value=id;
+      fire(side,'change');
+    }
+  });
+}
+new MutationObserver(syncChips).observe($('printSide'),{subtree:true,attributes:true,attributeFilter:['disabled','hidden']});
 // ---------- enter / leave ----------
 let guideSaved, current = null;
 function enter() {
@@ -59,10 +69,10 @@ function enter() {
   mv($('products'), slot(0)); mv($('productTransform'), slot(0));
   // step 2: design
   prop($('artTab'), 'textContent', 'Picture'); prop($('textTab'), 'textContent', 'Words');
-  prop(q('label.upload'), 'innerHTML', '<strong>Tap to add a picture</strong><small>From your phone or computer</small>');
+  prop(q('label.upload'), 'innerHTML', '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg> <strong>Choose a picture</strong> <span>From your phone or computer. PNG or JPG.</span>');
   prop($('clearArt'), 'textContent', 'Remove'); prop($('designText'), 'placeholder', 'Type your words here'); prop($('designText'), 'rows', 3);
   prop($('textBold'), 'innerHTML', 'Bold');
-  mv(q('.seg.wide'), slot(1)); mv($('artPanel'), slot(1)); mv($('textPanel'), slot(1)); mv($('layers'), slot(1));
+  mv(q('.seg.wide'), slot(1)); mv($('artPanel'), slot(1)); mv($('textPanel'), slot(1));
   slot(1).append(textExtras); textExtras.querySelector('#easyBold')?.remove();
   const boldHost = el('div', 'easy-chips'); boldHost.id = 'easyBold'; textExtras.append(boldHost); mv($('textBold'), boldHost);
 
@@ -70,7 +80,12 @@ function enter() {
 
 
   const side = el('div', 'easy-side', '<h3>Which side?</h3>'); side.id = 'easySide'; mv(q('.view-controls .seg'), side);
-  slot(1).append(side);
+  slot(1).prepend(side);
+  mv($('addWords'),slot(1));
+  prop($('addWords'),'textContent','Add words');
+  mv($('easyStack'),slot(1));
+  mv($('layers'),slot(1));
+  document.dispatchEvent(new Event('easy-enter'));
   // step 3: buy
   mv(q('.order-row'), slot(2)); mv(q('.total'), slot(2));
   prop($('add'), 'innerHTML', 'Buy it'); prop($('add'), 'className', 'easy-primary easy-buy'); mv($('add'), slot(2));

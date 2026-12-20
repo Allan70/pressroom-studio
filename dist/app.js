@@ -1,3 +1,4 @@
+import {createStack} from './easy-stack.js';
 import {unitPrice,hasDesign,sizesFor,ALL_SIZES as SIZES} from './pricing.js';
 import {icon as toolIcon} from './vendor/icons.js?v=rotate-match-2';
 import {validLayers,validDecoration,paintLayers} from './layers.js?v=box';
@@ -233,7 +234,33 @@ function applyLock(){
  for(const id of ['layerTools','textPanel'])$(id).inert=locked;
  for(const id of Object.values(numeric))if($(id))$(id).disabled=locked;
 }
+
+const stackHost=document.createElement('section');
+stackHost.id='easyStack';
+panel.before(stackHost);
+let applyingStack=false;
+const refreshStack=createStack(stackHost,layer=>{
+ syncLayer();selectLayer(layers.indexOf(layer));
+},next=>{
+ finishLayerTransform();
+ syncLayer();
+ const current=layers[selected];
+ layers=next;
+ applyingStack=true;
+ try {
+   selectLayer(current && next.includes(current)?next.indexOf(current):next.length-1);
+   scheduleHistory();
+ } finally { applyingStack=false }
+ return layers[selected];
+});
+function showStack(){
+ if(!applyingStack && document.body.classList.contains('easy'))
+   refreshStack(layers,layers[selected],activeSurface);
+}
+document.addEventListener('easy-enter',showStack);
+$('designText').addEventListener('input',()=>{syncLayer();showStack()});
 function drawList(){
+ showStack();
  refreshPicker();
  const list=$('layerList');list.replaceChildren();
  layers.forEach((l,i)=>{
@@ -268,7 +295,7 @@ function syncLayer(){
  if(l&&currentPlacement&&engine&&!restoring)Object.assign(l,layerPose());
  if(l?.mode==='text'){
   Object.assign(l,{text:$('designText').value,ink:$('ink').value,textStyle:{...textStyle}});
-  const b=$('layerList').querySelector('[aria-pressed=true]');
+  const b=$('layerList').querySelector('.layerBar > button:first-child[aria-pressed=true]');
   if(b)b.textContent='T · '+layerTitle(l);
  }
  hasArt=layers.some(l=>l.visible&&l.opacity>0&&(l.mode==='art'?l.bitmap:l.text.trim()));
