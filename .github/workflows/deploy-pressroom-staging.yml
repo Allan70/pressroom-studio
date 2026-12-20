@@ -1,0 +1,73 @@
+name: Deploy private Pressroom staging
+on:
+  push:
+    branches: ['jupiter/pressroom-admin-print-platform']
+permissions:
+  contents: read
+concurrency:
+  group: pressroom-staging-workers
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --prefix admin
+      - run: npm ci --prefix server
+      - run: npm run test:admin
+      - run: node --test server/commerce.test.mjs server/layers.test.mjs
+      - run: node admin/worker-smoke.mjs
+      - name: Build both staging targets without deploying
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          server/node_modules/.bin/wrangler deploy --dry-run --config server/wrangler.stage.jsonc --outdir "$RUNNER_TEMP/pressroom-stage-commerce"
+          server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.stage.jsonc --outdir "$RUNNER_TEMP/pressroom-stage-admin"
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pressroom-staging
+    steps:
+      - name: Check that staging deployment is enabled
+        id: gate
+        env:
+          STAGING_ENABLED: ${{ vars.PRESSROOM_STAGE_DEPLOY_ENABLED }}
+        run: |
+          if [[ "$STAGING_ENABLED" == "true" ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Staging deployment is disabled. Nothing was deployed.'
+          fi
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - if: steps.gate.outputs.enabled == 'true'
+        run: |
+          npm ci --prefix admin
+          npm ci --prefix server
+      - if: steps.gate.outputs.enabled == 'true'
+        name: Deploy only the two private staging Workers
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.PRESSROOM_STAGE_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRESSROOM_STAGE_CF_API_TOKEN }}
+          STAGING_FIREBASE_PROJECT: ${{ vars.PRESSROOM_STAGE_FIREBASE_PROJECT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" || ! "$STAGING_FIREBASE_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
+            echo "::error::Staging deploy credential, account ID, and isolated Firebase project must be configured."
+            exit 1
+          fi
+          server/node_modules/.bin/wrangler deploy --config server/wrangler.stage.jsonc
+          server/node_modules/.bin/wrangler deploy --config admin/wrangler.stage.jsonc --var "FIREBASE_PROJECT_ID:$STAGING_FIREBASE_PROJECT"
