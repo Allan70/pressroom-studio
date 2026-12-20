@@ -358,3 +358,60 @@ body.easy .easy-nav #easyNext{flex:2}
 }
 
 body.easy #raiseLayer,body.easy #lowerLayer,body.easy #deleteLayer{display:none}
+
+/* Keep the real camera and artwork tools attached to the Easy preview. */
+body.easy #easyStageSlot .viewport-tools {
+  display:flex!important;
+  position:absolute;
+  inset:8px auto auto 8px;
+  z-index:5;
+  flex-direction:column;
+  max-height:calc(100% - 16px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:4px;
+  gap:2px;
+  border:1px solid var(--ds-line);
+  border-radius:18px;
+  background:var(--ds-surface);
+  box-sizing:border-box;
+}
+body.easy #easyStageSlot .viewport-tool {
+  flex:0 0 42px;
+  width:42px;
+  height:42px;
+  padding:0;
+  border:0;
+  border-radius:13px!important;
+  background:transparent;
+  color:var(--ds-text);
+}
+body.easy #easyStageSlot .viewport-tool:hover {background:var(--ds-surface2)}
+body.easy #easyStageSlot .viewport-tool[aria-pressed=true] {
+  background:var(--ds-primary);
+  color:var(--ds-on-primary);
+}
+body.easy #easyStageSlot .viewport-tool:focus-visible {outline:2px solid currentColor;outline-offset:-4px}
+body.easy #easyStageSlot .viewport-tool .ui-icon {width:21px;height:21px}
+body.easy #easyStageSlot :is(.tool-divider,#pickFreeSurface),
+body.easy #layers .layer-transform,
+body.easy .easy-app:not(:has([data-slot="1"]:not([hidden]) #layerTools:not([hidden]):not([inert]))) #easyStageSlot :is([data-transform-mode],#focusDesign) {
+  display:none!important;
+}
+@media(max-width:860px),(max-height:540px){
+  body.easy #easyStageSlot .viewport-tools {
+    inset:4px auto auto 50%;
+    transform:translateX(-50%);
+    flex-direction:row;
+    max-width:calc(100% - 8px);
+    width:max-content;
+    gap:0;
+    padding:2px;
+  }
+  body.easy #easyStageSlot .viewport-tool {
+    flex-basis:clamp(36px,11vw,44px);
+    min-width:0;
+    width:clamp(36px,11vw,44px);
+    height:42px;
+  }
+}
