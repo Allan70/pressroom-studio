@@ -6,6 +6,7 @@ Pressroom is print-as-a-service: a paid artwork order moves through production, 
 
 ```sh
 npm ci --prefix admin
+npm run build --prefix admin
 npm run test:admin
 npm run admin:demo
 ```
@@ -14,7 +15,7 @@ Open http://127.0.0.1:4190. Demo orders are synthetic and in memory. The demo ca
 
 ## Production boundaries and data flow
 
-1. **Identity:** A Pressroom-specific Firebase project verifies staff. The console sends ID tokens, not passwords, to the admin Worker. The Worker uses the project-scoped Firebase account lookup, accepts only the configured project and approved UIDs, and rejects disabled and unverified users. Tokens remain in browser memory; the existing commerce bearer stays in the Worker secret. The admin origin has no browser access to Torvian Payments.
+1. **Identity:** A Pressroom-specific Firebase project verifies staff. Use the project’s Google sign-in provider through the bundled Firebase SDK with in-memory persistence. The console sends ID tokens to the admin Worker; it does not collect passwords. The Worker uses the project-scoped Firebase account lookup, accepts only the configured project and approved UIDs, and rejects disabled and unverified users. Tokens remain in browser memory; the existing commerce bearer stays in the Worker secret. The admin origin has no browser access to Torvian Payments.
 2. **Commerce:** The existing Pressroom Worker remains the authority for orders, quotes, and paid state. Its existing Torvian Payments binding stays unchanged. Only previously supported quote and next-step fulfilment actions are available, and both are off in the hosted admin by default. Paid settlement and fulfilment append print facts in the same SQLite transaction when event production is enabled.
 3. **Queue and Neon:** The existing minute reconciliation trigger sends up to 50 pending facts per pass. It removes only sent entries; duplicates are safe. A queue failure leaves the facts in the outbox. Queue messages contain only order ID, event ID and stage. The Neon function records each stage once and never lets a late delivery move a job backwards. Failed processing retries and eventually lands in a dead-letter queue. This creates a print-job record, not an instruction to start a physical print job.
 4. **WebSockets:** A hibernating Durable Object consumes short-lived, single-use grants minted for verified staff. It broadcasts only an “orders changed” hint, never a customer record, payment token, or artwork. The console reloads from the authenticated API and falls back to polling. Open order drawers are not replaced while staff are entering data. Browser-facing sockets do not use a shop customer's scope.
@@ -24,12 +25,12 @@ References: [Firebase ID tokens](https://firebase.google.com/docs/auth/admin/ver
 
 ## Local Worker smoke test
 
-After installing both `admin` and `server` dependencies, run `node admin/worker-smoke.mjs`. It bundles the deployable Worker, checks sign-in and redirect denial, and runs a real local queue and hibernating WebSocket with synthetic Firebase and Neon responses. It makes no payment requests. Hosted verification is still required: these fixtures do not prove real Firebase, Neon, or Cloudflare bindings.
+After installing both `admin` and `server` dependencies and running `npm run build --prefix admin`, run `node admin/worker-smoke.mjs`. It bundles the deployable Worker, checks sign-in and redirect denial, and runs a real local queue and hibernating WebSocket with synthetic Firebase and Neon responses. It makes no payment requests. Hosted verification is still required: these fixtures do not prove real Firebase, Neon, or Cloudflare bindings.
 
 ## Isolated rollout checklist
 
 - Apply `admin/migrations/0001_print_jobs.sql` once with the Neon owner on a new Pressroom database. Set up a distinct login with membership in `pressroom_print_runtime` (not the database owner), with only the projector function available. Store its connection string as the admin Worker's `PRESSROOM_DATABASE_URL` secret; do not print it or store it in Git.
-- Create a staging Firebase project and verified staff account, separate from any customer or other project's identity. Supply the Firebase project ID, `FIREBASE_WEB_API_KEY`, and comma-separated `PRESSROOM_STAFF_UIDS`. The Worker only serves the configured `ADMIN_ORIGIN`; keep Workers preview URLs off, and place this origin behind staff Access when available.
+- Use a Pressroom-only Firebase project with Google enabled. Authorize only the exact staging admin hostname for this test and allowlist only the approved test UID. Do not enable a password provider to make the console work. Supply the Firebase project ID, `FIREBASE_WEB_API_KEY`, and comma-separated `PRESSROOM_STAFF_UIDS`. The Worker only serves the configured `ADMIN_ORIGIN`; keep Workers preview URLs off, and place this origin behind staff Access when available.
 - The checked-in `server/wrangler.stage.jsonc` and `admin/wrangler.stage.jsonc` are separate, closed-by-default targets. Neither has a public route or preview URL. Staging commerce has no Torvian Payments binding, payment credentials or periodic reconciliation; it can never take a real payment with this configuration. The admin uses only the staging commerce binding. Do not copy production secrets.
 - The staging queue and dead-letter queue are `pressroom-stage-print-events` and `pressroom-stage-print-events-dlq`. Keep messages synthetic and bounded. Cloudflare Free retains queued messages for 24 hours, so check the retry queue promptly during the pass. The stage consumer is capped at 10 messages per batch and three retries. See [limits](https://developers.cloudflare.com/queues/platform/limits/) and [pricing](https://developers.cloudflare.com/queues/platform/pricing/).
 - The GitHub staging workflow runs only on the dedicated admin branch. Restrict the `pressroom-staging` environment to `jupiter/pressroom-admin-print-platform`, set its `PRESSROOM_STAGE_CF_ACCOUNT_ID` and `PRESSROOM_STAGE_FIREBASE_PROJECT_ID` variables, and save the staging-only `PRESSROOM_STAGE_CF_API_TOKEN` secret there. Deployment is off unless the staging environment has `PRESSROOM_STAGE_DEPLOY_ENABLED=true`. Leave runtime credentials in Cloudflare Worker secrets. This workflow cannot attach the public route; keep that a separate step after verifying Access.

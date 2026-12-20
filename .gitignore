@@ -10,3 +10,5 @@ server/secrets/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+admin/public/firebase.bundle.js

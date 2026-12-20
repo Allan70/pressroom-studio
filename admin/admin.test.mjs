@@ -75,3 +75,47 @@ test('staging is closed by default and cannot bind to production commerce or pay
  assert.equal(consumer.queue,producer.queue);
  assert.equal(consumer.dead_letter_queue,consumer.queue+'-dlq');
 });
+
+test('only the configured project OAuth frame is permitted',async()=>{
+ const request=(path,headers)=>new Request(origin+path,{headers});
+ const env={...config,ASSETS:{fetch:async()=>new Response('ok')}};
+ const publicConfig=await (await handle(request('/api/console',{'X-Pressroom-Console':'1'}),env)).json();
+ assert.deepEqual(publicConfig.firebase,{apiKey:'firebase-key',projectId:'pressroom-test',authDomain:'pressroom-test.firebaseapp.com'});
+ const page=await handle(request('/'),env);
+ assert.match(page.headers.get('Content-Security-Policy'),/frame-src https:\/\/pressroom-test\.firebaseapp\.com(?:;|$)/);
+ assert.equal((await handle(request('/firebase.bundle.js'),env)).status,200);
+ const invalid={...env,FIREBASE_PROJECT_ID:'test; frame-src *'};
+ assert.equal((await handle(request('/api/console',{'X-Pressroom-Console':'1'}),invalid)).status,503);
+ assert.match((await handle(request('/'),invalid)).headers.get('Content-Security-Policy'),/frame-src 'none'/);
+});
+
+test('Google sign-in uses memory persistence and opens admin only after Worker approval',async()=>{
+ const {startFirebase}=await import('./public/firebase.js');
+ const elements=Object.fromEntries(['googleSignin','authError','signout'].map(k=>[k,{}]));
+ const auth={},user={getIdToken:async()=>'test.firebase.token'};
+ const provider=class {};
+ const sdk={
+  inMemoryPersistence:{},browserPopupRedirectResolver:{},GoogleAuthProvider:provider,
+  initializeApp:opts=>opts,
+  initializeAuth:(_app,opts)=>{assert.equal(opts.persistence,sdk.inMemoryPersistence);return auth;},
+  signInWithPopup:async(_auth,selected)=>{assert.ok(selected instanceof provider);auth.currentUser=user;return {user};},
+  signOut:async()=>{auth.currentUser=null;},
+ };
+ let status=403,current;
+ const controller=startFirebase({},session=>{current=session;},{
+  firebase:sdk,doc:{getElementById:key=>elements[key]},request:async(path,options)=>{
+   assert.equal(path,'/api/session');assert.equal(options.headers.Authorization,'Bearer test.firebase.token');
+   return new Response(null,{status});
+  },
+ });
+ await elements.googleSignin.onclick();
+ assert.equal(current,null);assert.equal(auth.currentUser,null);
+ assert.match(elements.authError.textContent,/not approved/);
+ status=200;
+ await elements.googleSignin.onclick();
+ const getToken=current;
+ assert.equal(await getToken(),'test.firebase.token');
+ await controller.signOut();
+ await assert.rejects(getToken,/Sign in again/);
+ assert.equal(current,null);
+});

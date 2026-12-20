@@ -40,14 +40,22 @@ async function staff(request, env, fetcher=fetch) {
 const hub=env=>env.PRESSROOM_ADMIN_EVENTS.get(env.PRESSROOM_ADMIN_EVENTS.idFromName('staff-v1'));
 const toHub=(path,init)=>new Request('https://pressroom-events.internal'+path,init);
 const misconfig=()=>err(503,'Staff admin is not configured.');
+const projectConfig=env=>{
+ const projectId=env.FIREBASE_PROJECT_ID;
+ return typeof projectId==='string'&&/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)&&env.FIREBASE_WEB_API_KEY
+ ?{apiKey:env.FIREBASE_WEB_API_KEY,projectId,authDomain:projectId+'.firebaseapp.com'}:null;
+};
 const csp="default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 export async function handle(request,env,verify=staff){
  const {pathname:path,origin}=new URL(request.url);
  if(env.ADMIN_ORIGIN!==origin)return err(404,'Not found.');
  if(!path.startsWith('/api/')){
-   if(!['/','/index.html','/console.css','/console.js','/firebase.js'].includes(path)||request.method!=='GET')return err(404,'Not found.');
+   if(!['/','/index.html','/console.css','/console.js','/firebase.js','/firebase.bundle.js'].includes(path)||request.method!=='GET')return err(404,'Not found.');
    const asset=await env.ASSETS.fetch(request);const response=new Response(asset.body,asset);
-   response.headers.set('Content-Security-Policy',csp+"; connect-src 'self' "+origin.replace(/^http/,'ws')+" https://identitytoolkit.googleapis.com https://securetoken.googleapis.com");
+   const project=projectConfig(env);
+   // Firebase loads Google's popup helper and embeds the configured project's OAuth iframe.
+   const oauth=project?"; script-src 'self' https://apis.google.com; frame-src https://"+project.authDomain:"; frame-src 'none'";
+   response.headers.set('Content-Security-Policy',csp+oauth+"; connect-src 'self' "+origin.replace(/^http/,'ws')+" https://identitytoolkit.googleapis.com https://securetoken.googleapis.com");
    response.headers.set('Referrer-Policy','no-referrer');response.headers.set('X-Content-Type-Options','nosniff');return response;
  }
  const browserOrigin=request.headers.get('origin');
@@ -58,7 +66,7 @@ export async function handle(request,env,verify=staff){
    return hub(env).fetch(toHub('/connect',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':request.headers.get('Sec-WebSocket-Protocol')||''}}));
  }
  if(request.headers.get('X-Pressroom-Console')!=='1')return err(403,'Console request required.');
- if(path==='/api/console'&&request.method==='GET')return env.FIREBASE_WEB_API_KEY?json({firebase:{apiKey:env.FIREBASE_WEB_API_KEY}}):misconfig();
+ if(path==='/api/console'&&request.method==='GET'){const firebase=projectConfig(env);return firebase?json({firebase}):misconfig();}
  const account=await verify(request,env);
  if(typeof account==='number')return err(account,account===503?'Staff sign-in is unavailable.':'Approved staff account required.');
  if(path==='/api/session'&&request.method==='GET')return json({ok:true});

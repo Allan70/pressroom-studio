@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --prefix admin
+      - run: npm run build --prefix admin
       - run: npm ci --prefix server
       - run: npm run test:admin
       - run: node --test server/commerce.test.mjs server/layers.test.mjs
@@ -56,6 +57,7 @@ jobs:
       - if: steps.gate.outputs.enabled == 'true'
         run: |
           npm ci --prefix admin
+          npm run build --prefix admin
           npm ci --prefix server
       - if: steps.gate.outputs.enabled == 'true'
         name: Deploy only the two private staging Workers
