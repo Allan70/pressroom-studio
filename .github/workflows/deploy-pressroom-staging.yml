@@ -1,4 +1,4 @@
-name: Deploy private Pressroom staging
+name: Validate private Pressroom staging
 on:
   push:
     branches: ['jupiter/pressroom-admin-print-platform']
@@ -7,6 +7,8 @@ permissions:
 concurrency:
   group: pressroom-staging-workers
   cancel-in-progress: false
+# The one-time private bootstrap has finished. Later uploads must use an
+# explicit release workflow that preserves the queue and runtime bindings.
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -33,47 +35,3 @@ jobs:
           node admin/staging-bootstrap.mjs
           server/node_modules/.bin/wrangler deploy --dry-run --config server/wrangler.stage.bootstrap.json --outdir "$RUNNER_TEMP/pressroom-bootstrap-commerce"
           server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.stage.bootstrap.json --outdir "$RUNNER_TEMP/pressroom-bootstrap-admin"
-  deploy:
-    needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: pressroom-staging
-    steps:
-      - name: Check that staging deployment is enabled
-        id: gate
-        env:
-          STAGING_ENABLED: ${{ vars.PRESSROOM_STAGE_DEPLOY_ENABLED }}
-        run: |
-          if [[ "$STAGING_ENABLED" == "true" ]]; then
-            echo 'enabled=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'Staging deployment is disabled. Nothing was deployed.'
-          fi
-      - if: steps.gate.outputs.enabled == 'true'
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - if: steps.gate.outputs.enabled == 'true'
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - if: steps.gate.outputs.enabled == 'true'
-        run: |
-          npm ci --prefix admin
-          npm run build --prefix admin
-          npm ci --prefix server
-      - if: steps.gate.outputs.enabled == 'true'
-        name: Bootstrap only the two private staging Workers (queues disconnected)
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.PRESSROOM_STAGE_CF_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.PRESSROOM_STAGE_CF_API_TOKEN }}
-          STAGING_FIREBASE_PROJECT: ${{ vars.PRESSROOM_STAGE_FIREBASE_PROJECT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: |
-          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" || ! "$STAGING_FIREBASE_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
-            echo "::error::Staging deploy credential, account ID, and isolated Firebase project must be configured."
-            exit 1
-          fi
-          node admin/staging-bootstrap.mjs
-          server/node_modules/.bin/wrangler deploy --config server/wrangler.stage.bootstrap.json
-          server/node_modules/.bin/wrangler deploy --config admin/wrangler.stage.bootstrap.json --var "FIREBASE_PROJECT_ID:$STAGING_FIREBASE_PROJECT"
