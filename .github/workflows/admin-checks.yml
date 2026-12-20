@@ -16,3 +16,4 @@ jobs:
       - run: npm run test:admin
       - run: npm ci --prefix server
       - run: node --test server/commerce.test.mjs server/layers.test.mjs
+      - run: node admin/worker-smoke.mjs

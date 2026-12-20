@@ -22,6 +22,10 @@ Open http://127.0.0.1:4190. Demo orders are synthetic and in memory. The demo ca
 
 References: [Firebase ID tokens](https://firebase.google.com/docs/auth/admin/verify-id-tokens), [Cloudflare queue delivery guarantees](https://developers.cloudflare.com/queues/reference/delivery-guarantees/), [hibernating WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/), [Neon serverless driver](https://neon.com/docs/serverless/serverless-driver).
 
+## Local Worker smoke test
+
+After installing both `admin` and `server` dependencies, run `node admin/worker-smoke.mjs`. It bundles the deployable Worker, checks sign-in and redirect denial, and runs a real local queue and hibernating WebSocket with synthetic Firebase and Neon responses. It makes no payment requests. Hosted verification is still required: these fixtures do not prove real Firebase, Neon, or Cloudflare bindings.
+
 ## Isolated rollout checklist
 
 - Apply `admin/migrations/0001_print_jobs.sql` once with the Neon owner on a new Pressroom database. Set up a distinct login with membership in `pressroom_print_runtime` (not the database owner), with only the projector function available. Store its connection string as the admin Worker's `PRESSROOM_DATABASE_URL` secret; do not print it or store it in Git.

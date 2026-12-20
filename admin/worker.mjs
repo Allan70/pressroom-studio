@@ -25,8 +25,10 @@ async function staff(request, env, fetcher=fetch) {
   if(!env.PRESSROOM_STAFF_UIDS.split(',').map(v=>v.trim()).includes(claims.sub))return 403;
   try{
     const r=await fetcher('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token}),
+      // Manual mode works on the pinned Worker runtime and never forwards the token.
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(6000),headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token}),
     });
+    if(r.status>=300&&r.status<400)return 503;
     if(!r.ok)return r.status>=500||r.status===429?503:401;
     const users=(await r.json()).users;
     const account=Array.isArray(users)&&users.length===1?users[0]:null;
@@ -82,8 +84,10 @@ export async function handle(request,env,verify=staff){
  }
  try {
    const response=await env.PRESSROOM_COMMERCE_API.fetch(new Request('https://pressroom-commerce.internal'+path,{
-     method:request.method,redirect:'error',headers:{Authorization:'Bearer '+env.PRESSROOM_ADMIN_TOKEN,...(write?{'Content-Type':'application/json'}:{})},body,
+     // Keep the internal bearer on the bound service, even if it returns a redirect.
+     method:request.method,redirect:'manual',headers:{Authorization:'Bearer '+env.PRESSROOM_ADMIN_TOKEN,...(write?{'Content-Type':'application/json'}:{})},body,
    }));
+   if(response.status>=300&&response.status<400)return err(502,'Commerce service unavailable.');
    const data=await response.json();
    if(!response.ok)return err(response.status>=500?502:response.status,response.status>=500?'Commerce service unavailable.':(data?.error||'The request failed.'));
    return json(shops?data.map(shopSummary):order[1]?detail(data):data.map(listItem));
@@ -125,7 +129,11 @@ export class PressroomAdminEvents {
    return err(404,'Not found.');
  }
  webSocketMessage(socket){socket.close(1008,'Read-only connection');}
- webSocketClose(socket,code,reason){if(code!==1006)socket.close(code,reason);}
+ webSocketClose(socket,code,reason){
+   // 1005/1006 describe an absent or abnormal close, not a sendable frame.
+   if(code===1006)return;
+   if(code===1005)socket.close();else socket.close(code,reason);
+ }
  webSocketError(){/* A disconnected listener cannot affect print jobs. */}
 }
 export function validJob(job){
