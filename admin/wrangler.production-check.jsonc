@@ -1,0 +1,17 @@
+{
+  "name": "pressroom-admin",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "ADMIN_ORIGIN": "https://pressroomadmin.torvian.work",
+    "FIREBASE_PROJECT_ID": "",
+    "ADMIN_WRITES_ENABLED": "false"
+  }
+}

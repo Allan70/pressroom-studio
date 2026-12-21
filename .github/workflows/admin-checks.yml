@@ -18,3 +18,9 @@ jobs:
       - run: npm ci --prefix server
       - run: node --test server/commerce.test.mjs server/layers.test.mjs
       - run: node admin/worker-smoke.mjs
+      - name: Validate the closed production admin target without uploading
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          node admin/closed-admin-release.test.mjs
+          server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.production-check.jsonc --outdir "$RUNNER_TEMP/pressroom-admin-closed"
