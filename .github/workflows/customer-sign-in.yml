@@ -1,0 +1,19 @@
+name: Test customer sign-in
+on:
+  pull_request:
+    paths: ['dist/index.html', 'dist/account.html', 'dist/customer-*', 'test/customer-sign-in.mjs', '.github/workflows/customer-sign-in.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1.58.2 @sparticuz/chromium@143.0.4
+      - run: node test/customer-sign-in.mjs
