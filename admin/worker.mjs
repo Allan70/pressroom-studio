@@ -79,8 +79,12 @@ export async function handle(request,env,verify=staff){
  if(!order&&!shops)return err(404,'Not found.');
  const write=Boolean(order?.[2]);
  if(request.method!==(write?'POST':'GET'))return err(405,'Method not allowed.');
- if(!env.PRESSROOM_COMMERCE_API||!env.PRESSROOM_ADMIN_TOKEN)return misconfig();
- if(write&&env.ADMIN_WRITES_ENABLED!=='true')return err(403,'This admin is read-only.');
+ const readOnlyBridge=env.ADMIN_REQUIRE_READ_TOKEN==='true';
+ if(write&&(readOnlyBridge||env.ADMIN_WRITES_ENABLED!=='true'))return err(403,'This admin is read-only.');
+ // A production console configured for restricted reads must never fall back
+ // to the legacy credential, which can also run fulfillment and reconciliation.
+ const credential=readOnlyBridge?env.PRESSROOM_STAFF_READ_TOKEN:env.PRESSROOM_ADMIN_TOKEN;
+ if(!env.PRESSROOM_COMMERCE_API||!credential||(readOnlyBridge&&credential.length<32))return misconfig();
  let body;
  if(write){
    if(!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||''))return err(415,'Use JSON.');
@@ -93,7 +97,7 @@ export async function handle(request,env,verify=staff){
  try {
    const response=await env.PRESSROOM_COMMERCE_API.fetch(new Request('https://pressroom-commerce.internal'+path,{
      // Keep the internal bearer on the bound service, even if it returns a redirect.
-     method:request.method,redirect:'manual',headers:{Authorization:'Bearer '+env.PRESSROOM_ADMIN_TOKEN,...(write?{'Content-Type':'application/json'}:{})},body,
+     method:request.method,redirect:'manual',headers:{Authorization:'Bearer '+credential,...(write?{'Content-Type':'application/json'}:{})},body,
    }));
    if(response.status>=300&&response.status<400)return err(502,'Commerce service unavailable.');
    const data=await response.json();

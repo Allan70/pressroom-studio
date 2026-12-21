@@ -165,3 +165,16 @@ test('Pressroom socket hints coalesce and resume when the drawer closes or the t
  socket.onmessage();runInContext('state.token=null; clearLiveRefresh()',context);flush();
  listeners.visibilitychange();flush();assert.equal(reads,3);
 });
+
+test('read-only console uses only the dedicated read credential and fails closed',async()=>{
+ let calls=0;
+ const env={...config,ADMIN_REQUIRE_READ_TOKEN:'true',ADMIN_WRITES_ENABLED:'true',PRESSROOM_ADMIN_TOKEN:'legacy-writer',
+  PRESSROOM_COMMERCE_API:{fetch:async req=>{calls++;assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),'Bearer '+'r'.repeat(40));return Response.json([]);}}};
+ const read=()=>new Request(origin+'/api/admin/orders',{headers});
+ assert.equal((await handle(read(),env,staff)).status,503);
+ env.PRESSROOM_STAFF_READ_TOKEN='r'.repeat(40);
+ assert.equal((await handle(read(),env,staff)).status,200);
+ const write=new Request(origin+'/api/admin/orders/00000000-0000-0000-0000-000000000001/fulfil',{method:'POST',headers});
+ assert.equal((await handle(write,env,staff)).status,403);
+ assert.equal(calls,1);
+});

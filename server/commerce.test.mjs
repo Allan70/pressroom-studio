@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {createStore} from './store.mjs';
 import {createCommerce,approveQuote,fulfilOrder} from './commerce.mjs';
 import {paymentProviders} from './providers.mjs';
+import {PressroomCommerce} from './worker.mjs';
 import {makeServer} from './server.mjs';
 const token='a'.repeat(64);
 function input(){return {customer:{name:'Test Customer',email:'test@example.test',phone:'0712345678'},fulfilment:{method:'delivery_quote',city:'Nairobi',destination:'Test address'},packaging:{preference:'standard',notes:''},approvedDesign:true,items:[{productID:'tee',quantity:1,color:'#ffffff',size:'M',preview:'data:image/png;base64,aGVsbG8=',design:{schema:'pressroom-design-v1',product:'tee',surfaces:{front:{mode:'text',text:'Test',placement:{x:0,y:0,w:100,h:100,angle:0}}}}}]}}
@@ -21,3 +22,19 @@ test('mismatched callback amount and request IDs cannot confirm payment',async()
 test('PayPal capture uses server-side verification and marks payment once',async()=>{const ctx=setup(),order=ready(ctx);await pay(ctx,order,{method:'paypal'});ctx.result({status:'paid',receipt:'CAPTURE-1'});const view=await ctx.commerce.capture(order.id,token);assert.equal(view.status,'paid');assert.equal(view.payment.currency,'USD');await ctx.commerce.capture(order.id,token);assert.equal(ctx.store.order(order.id).events.filter(e=>e.status==='paid').length,1);ctx.store.close()});
 test('provider adapter verifies PayPal custom ID, currency and amount',async()=>{const config={enabled:true,publicURL:'http://localhost',mpesaMode:'sandbox',paypalMode:'sandbox',paypalID:'client',paypalSecret:'secret'};let wrong=false;const headers=[];const providers=paymentProviders(config,{fetcher:async(url,options)=>{headers.push(options.headers);return {ok:true,json:async()=>url.endsWith('/token')?{access_token:'token'}:{id:'REMOTE',status:'COMPLETED',purchase_units:[{custom_id:'order',payments:{captures:[{id:'receipt',status:'COMPLETED',amount:{currency_code:'USD',value:wrong?'0.01':'16.00'}}]}}]}}}});const order={id:'order',quote:{totalUSDMinor:1600}},attempt={providerID:'REMOTE'};assert.equal((await providers.queryPaypal(order,attempt)).status,'paid');assert.equal(headers[0].Authorization,'Basic '+Buffer.from('client:secret').toString('base64'));wrong=true;await assert.rejects(providers.queryPaypal(order,attempt),/mismatch/)});
 test('HTTP serves frontend, rejects foreign origin, protects order access and private paths',async()=>{const ctx=setup(),config={publicURL:'http://localhost'},app=makeServer({...ctx,config});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+app.server.address().port;try{assert.equal((await fetch(base+'/api/health')).status,200);assert.equal((await fetch(base+'/api/config',{headers:{Origin:'https://evil.example'}})).status,403);const create=await fetch(base+'/api/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'Idempotency-Key':randomUUID()},body:JSON.stringify(input())});assert.equal(create.status,201);const order=await create.json();assert.equal((await fetch(base+'/api/orders/'+order.id)).status,404);assert.equal((await fetch(base+'/api/orders/'+order.id,{headers:{Authorization:'Bearer '+token}})).status,200);assert.equal((await fetch(base+'/server/.env')).status,404);assert.equal((await fetch(base+'/')).status,200)}finally{await new Promise(r=>app.server.close(r));ctx.store.close()}});
+
+test('restricted Pressroom staff credential cannot change orders or reach payments',async()=>{
+ const read='r'.repeat(40),legacy='l'.repeat(40),id='00000000-0000-0000-0000-000000000001';
+ const storage={sql:{exec(sql){
+   if(!/^(CREATE TABLE|SELECT body)/.test(sql))throw Error('Unexpected write');
+   return {toArray:()=>[]};
+ }}};
+ const worker=new PressroomCommerce({storage},{PRESSROOM_ADMIN_TOKEN:legacy,PRESSROOM_STAFF_READ_TOKEN:read});
+ const send=(path,method='GET',key=read)=>worker.fetch(new Request('https://fixture.example'+path,{method,headers:{Authorization:'Bearer '+key}}));
+ for(const [path,expected] of [['/api/admin/orders',200],['/api/admin/shops',200],['/api/admin/orders/'+id,404]])assert.equal((await send(path)).status,expected,path);
+ for(const [method,path] of [['POST','/api/admin/orders/'+id+'/quote'],['POST','/api/admin/orders/'+id+'/fulfil'],['POST','/api/admin/shops'],['GET','/api/admin/payments/check'],['POST','/internal/reconcile']])assert.equal((await send(path,method)).status,401,path);
+ assert.equal((await send('/api/admin/orders','GET',legacy)).status,200);
+ assert.equal((await send('/api/admin/orders','GET','wrong')).status,401);
+ const off=new PressroomCommerce({storage},{PRESSROOM_ADMIN_TOKEN:'',PRESSROOM_STAFF_READ_TOKEN:''});
+ assert.equal((await off.fetch(new Request('https://fixture.example/api/admin/orders'))).status,401);
+});
