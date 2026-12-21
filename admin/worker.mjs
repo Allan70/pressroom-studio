@@ -62,21 +62,23 @@ export async function handle(request,env,verify=staff){
  if(browserOrigin&&browserOrigin!==origin)return err(403,'Origin not allowed.');
  if(path==='/api/live'){
    if(request.method!=='GET'||browserOrigin!==origin||request.headers.get('upgrade')?.toLowerCase()!=='websocket')return err(403,'WebSocket upgrade required.');
-   if(!env.PRESSROOM_ADMIN_EVENTS)return misconfig();
+   if(env.ADMIN_CATALOG_ONLY==='true'||!env.PRESSROOM_ADMIN_EVENTS)return misconfig();
    return hub(env).fetch(toHub('/connect',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':request.headers.get('Sec-WebSocket-Protocol')||''}}));
  }
  if(request.headers.get('X-Pressroom-Console')!=='1')return err(403,'Console request required.');
- if(path==='/api/console'&&request.method==='GET'){const firebase=projectConfig(env);return firebase?json({firebase}):misconfig();}
+ if(path==='/api/console'&&request.method==='GET'){const firebase=projectConfig(env);return firebase?json({firebase,...(env.ADMIN_CATALOG_ONLY==='true'?{catalogOnly:true}:{})}):misconfig();}
  const account=await verify(request,env);
  if(typeof account==='number')return err(account,account===503?'Staff sign-in is unavailable.':'Approved staff account required.');
  if(path==='/api/session'&&request.method==='GET')return json({ok:true});
  if(path==='/api/live-ticket'&&request.method==='POST'){
-   if(!env.PRESSROOM_ADMIN_EVENTS)return misconfig();
+   if(env.ADMIN_CATALOG_ONLY==='true'||!env.PRESSROOM_ADMIN_EVENTS)return misconfig();
    return hub(env).fetch(toHub('/ticket',{method:'POST',body:JSON.stringify(account)}));
  }
  if(path==='/api/catalog'&&request.method==='GET')return json(PRODUCTS.map(({id,title,price})=>({id,title,price})));
  const order=path.match(orderRoute),shops=path==='/api/admin/shops';
  if(!order&&!shops)return err(404,'Not found.');
+ // The first production phase can verify staff login without connecting live orders.
+ if(env.ADMIN_CATALOG_ONLY==='true')return err(503,'Live orders and shops are not connected.');
  const write=Boolean(order?.[2]);
  if(request.method!==(write?'POST':'GET'))return err(405,'Method not allowed.');
  const readOnlyBridge=env.ADMIN_REQUIRE_READ_TOKEN==='true';

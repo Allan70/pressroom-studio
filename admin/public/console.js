@@ -106,7 +106,7 @@ async function openOrder(id){
 $('close').onclick=()=>$('drawer').close();
 $('drawer').addEventListener('close',()=>{state.detailRevision++;delete $('drawer').dataset.order;$('detail').replaceChildren();resumeLiveRefresh();});
 $('refresh').onclick=()=>void refresh();
-function route(){const candidate=location.hash.slice(1);state.route=Object.hasOwn(sections,candidate)?candidate:'overview';state.query=state.filter='';state.page=0;if(!signIn||state.token)void refresh();}
+function route(){const candidate=location.hash.slice(1);state.route=catalogOnly?'catalog':Object.hasOwn(sections,candidate)?candidate:'overview';state.query=state.filter='';state.page=0;if(!signIn||state.token)void refresh();}
 window.addEventListener('hashchange',route);
 async function liveUpdates(){
  if(!state.token||connecting||liveSocket?.readyState===0||liveSocket?.readyState===1)return;
@@ -117,14 +117,21 @@ async function liveUpdates(){
  socket.onclose=()=>{if(state.token)reconnectTimer=setTimeout(()=>void liveUpdates(),5000);};
  }catch{if(state.token)reconnectTimer=setTimeout(()=>void liveUpdates(),15000);}finally{connecting=false;}
 }
+let catalogOnly=false;
 async function boot(){
- const cfg=await api('/api/console');$('mode').textContent=cfg.demo?'Demo':'Staff';$('demo').hidden=!cfg.demo;
+ const cfg=await api('/api/console');catalogOnly=cfg.catalogOnly===true;
+ $('mode').textContent=cfg.demo?'Demo':catalogOnly?'Catalog only':'Staff';$('demo').hidden=!cfg.demo;
+ if(catalogOnly){
+  $('demo').textContent='Catalog only. Live orders, shops and production updates are not connected.';
+  $('demo').hidden=true;
+  document.querySelectorAll('nav[aria-label="Admin"] a:not([href="#catalog"])').forEach(link=>{link.hidden=true;});
+ }
  if(cfg.firebase){
   const {startFirebase}=await import('/firebase.js');
   signIn=startFirebase(cfg.firebase, token=>{
    state.token=token;
-   if(token){$('signin').hidden=true;route();if(!liveSocket||liveSocket.readyState>1)void liveUpdates();}
-   else {state.revision++;clearLiveRefresh();clearTimeout(reconnectTimer);liveSocket?.close();$('view').replaceChildren();$('notice').textContent='';$('signin').hidden=false;if($('drawer').open)$('drawer').close();}
+   if(token){$('signin').hidden=true;if(catalogOnly)$('demo').hidden=false;route();if(!catalogOnly&&(!liveSocket||liveSocket.readyState>1))void liveUpdates();}
+   else {if(catalogOnly)$('demo').hidden=true;state.revision++;clearLiveRefresh();clearTimeout(reconnectTimer);liveSocket?.close();$('view').replaceChildren();$('notice').textContent='';$('signin').hidden=false;if($('drawer').open)$('drawer').close();}
   });
  }else route();
 }

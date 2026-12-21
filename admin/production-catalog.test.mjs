@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { handle } from './worker.mjs';
+
+test('production staff catalog fails closed before Access routing or commerce connection', async () => {
+ const config=JSON.parse(await readFile(new URL('./wrangler.production-catalog.jsonc',import.meta.url),'utf8'));
+ assert.equal(config.name,'pressroom-admin');
+ assert.equal(config.workers_dev,false);
+ assert.equal(config.preview_urls,false);
+ assert.equal(config.assets.run_worker_first,true);
+ for(const key of ['routes','route','services','queues','durable_objects','triggers','migrations'])assert.equal(Object.hasOwn(config,key),false,key);
+ const origin='https://pressroomadmin.torvian.work';
+ assert.deepEqual(config.vars,{ADMIN_ORIGIN:origin,FIREBASE_PROJECT_ID:'printroom-1f675',ADMIN_WRITES_ENABLED:'false',ADMIN_REQUIRE_READ_TOKEN:'true',ADMIN_CATALOG_ONLY:'true'});
+ let upstream=0;
+ const env={...config.vars,FIREBASE_WEB_API_KEY:'fixture',PRESSROOM_COMMERCE_API:{fetch(){upstream++;throw Error('unexpected commerce call');}}};
+ const send=(path,verify,method='GET')=>handle(new Request(origin+path,{method,headers:{'X-Pressroom-Console':'1'}}),env,verify);
+ const accepted=()=>({uid:'fixture',expiry:Infinity});
+ const denied=()=>401;
+ assert.equal((await (await send('/api/console',denied)).json()).catalogOnly,true);
+ assert.equal((await send('/api/catalog',denied)).status,401);
+ assert.equal((await send('/api/session',accepted)).status,200);
+ const catalog=await send('/api/catalog',accepted);
+ assert.equal(catalog.status,200);
+ assert.ok((await catalog.json()).length>0);
+ assert.equal((await send('/api/admin/orders',accepted)).status,503);
+ assert.equal((await send('/api/admin/shops',accepted,'POST')).status,503);
+ assert.equal((await send('/api/live-ticket',accepted,'POST')).status,503);
+ assert.equal(upstream,0);
+ assert.equal((await handle(new Request('https://other.example/api/console'),env,accepted)).status,404);
+});
