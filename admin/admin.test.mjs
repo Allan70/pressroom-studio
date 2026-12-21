@@ -136,3 +136,32 @@ test('private bootstrap retains stage service and assets but removes queue confi
  assert.throws(()=>bootstrapConfig({...admin,services:[{binding:'PRESSROOM_COMMERCE_API',service:'pressroom-commerce'}]},'admin'),/staging-only/);
  assert.throws(()=>bootstrapConfig({...commerce,vars:{...commerce.vars,PAYMENTS_ENABLED:'true'}},'commerce'),/without payments/);
 });
+
+test('Pressroom socket hints coalesce and resume when the drawer closes or the tab returns', async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {createContext,runInContext}=await import('node:vm');
+ const client=await readFile(new URL('./public/console.js',import.meta.url),'utf8');
+ const timers=new Map(), listeners={}, drawerListeners={};
+ const fixture={drawer:{open:true,dataset:{},addEventListener:(name,fn)=>{drawerListeners[name]=fn;}},close:{},refresh:{},detail:{replaceChildren(){}}};
+ const document={visibilityState:'visible',getElementById:id=>fixture[id],addEventListener:(name,fn)=>{listeners[name]=fn;}};
+ let nextTimer=0, reads=0, socket;
+ const context=createContext({
+  document,window:{addEventListener(){}},location:{href:'https://console.example/'},URL,
+  setInterval(){},setTimeout(fn,delay){assert.equal(delay,600);timers.set(++nextTimer,fn);return nextTimer;},
+  clearTimeout(id){timers.delete(id);},fetch:()=>new Promise(()=>{}),
+  WebSocket:class {constructor(){socket=this;this.readyState=1;}},
+  count:({quiet})=>{assert.equal(quiet,true);reads++;}
+ });
+ runInContext(client,context);
+ await runInContext("refresh=count; api=async()=>({ticket:'fixture'}); state.token=()=>null; liveUpdates()",context);
+ const flush=()=>{for(const [id,fn] of [...timers]){timers.delete(id);fn();}};
+ socket.onmessage();socket.onmessage();flush();assert.equal(reads,0);
+ fixture.drawer.open=false;drawerListeners.close();
+ socket.onmessage();assert.equal(timers.size,1);flush();assert.equal(reads,1);
+ socket.onmessage();fixture.drawer.open=true;flush();assert.equal(reads,1);
+ fixture.drawer.open=false;drawerListeners.close();flush();assert.equal(reads,2);
+ document.visibilityState='hidden';socket.onmessage();flush();assert.equal(reads,2);
+ document.visibilityState='visible';listeners.visibilitychange();flush();assert.equal(reads,3);
+ socket.onmessage();runInContext('state.token=null; clearLiveRefresh()',context);flush();
+ listeners.visibilitychange();flush();assert.equal(reads,3);
+});

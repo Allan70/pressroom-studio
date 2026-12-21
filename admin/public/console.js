@@ -14,7 +14,23 @@ const money = v=>Number.isFinite(v)?new Intl.NumberFormat('en-KE',{style:'curren
 const date = v=>Number.isFinite(v)?new Intl.DateTimeFormat('en-KE',{dateStyle:'medium',timeZone:'Africa/Nairobi'}).format(v):'';
 const badge = value=>{const n=el('span',null,'s '+(['delivered','paid','published'].includes(value)?'ok':value==='suspended'?'err':['quote_requested','payment_pending'].includes(value)?'warn':''));n.append(el('i'),label(value));return n;};
 const state={route:'overview',query:'',filter:'',page:0,revision:0,detailRevision:0,token:null};
-let signIn, liveSocket, reloadTimer, reconnectTimer, connecting=false;
+let signIn, liveSocket, reloadTimer, reconnectTimer, connecting=false, refreshPending=false;
+// Socket messages are hints, not order state. Keep one pending refresh while
+// the drawer is open or the tab is hidden; never overwrite an in-progress form.
+function scheduleLiveRefresh(){
+ if(!state.token)return;
+ refreshPending=true;
+ if($('drawer').open||document.visibilityState!=='visible'||reloadTimer)return;
+ reloadTimer=setTimeout(()=>{
+  reloadTimer=undefined;
+  if(!refreshPending||!state.token||$('drawer').open||document.visibilityState!=='visible')return;
+  refreshPending=false;
+  void refresh({quiet:true});
+ },600);
+}
+function resumeLiveRefresh(){if(refreshPending)scheduleLiveRefresh();}
+function clearLiveRefresh(){clearTimeout(reloadTimer);reloadTimer=undefined;refreshPending=false;}
+document.addEventListener('visibilitychange',resumeLiveRefresh);
 async function api(path,body){
   const token=state.token ? await state.token() : null;
   const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-Pressroom-Console':'1',...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store'});
@@ -88,7 +104,7 @@ async function openOrder(id){
  try{const order=await api('/api/admin/orders/'+id);if(rev!==state.detailRevision)return;renderDetail(order);$('drawerNotice').textContent='';}catch(error){if(rev===state.detailRevision)$('drawerNotice').textContent=error.message;}
 }
 $('close').onclick=()=>$('drawer').close();
-$('drawer').addEventListener('close',()=>{state.detailRevision++;delete $('drawer').dataset.order;$('detail').replaceChildren();});
+$('drawer').addEventListener('close',()=>{state.detailRevision++;delete $('drawer').dataset.order;$('detail').replaceChildren();resumeLiveRefresh();});
 $('refresh').onclick=()=>void refresh();
 function route(){const candidate=location.hash.slice(1);state.route=Object.hasOwn(sections,candidate)?candidate:'overview';state.query=state.filter='';state.page=0;if(!signIn||state.token)void refresh();}
 window.addEventListener('hashchange',route);
@@ -97,7 +113,7 @@ async function liveUpdates(){
  connecting=true;
  try{const {ticket}=await api('/api/live-ticket',{});if(!state.token)return;
  const socket=new WebSocket(new URL('/api/live',location.href).href.replace(/^http/,'ws'),['pressroom-events-v1',ticket]);liveSocket=socket;
- socket.onmessage=()=>{clearTimeout(reloadTimer);reloadTimer=setTimeout(()=>{if(!$('drawer').open)void refresh({quiet:true});},600);};
+ socket.onmessage=()=>{if(liveSocket===socket)scheduleLiveRefresh();};
  socket.onclose=()=>{if(state.token)reconnectTimer=setTimeout(()=>void liveUpdates(),5000);};
  }catch{if(state.token)reconnectTimer=setTimeout(()=>void liveUpdates(),15000);}finally{connecting=false;}
 }
@@ -108,7 +124,7 @@ async function boot(){
   signIn=startFirebase(cfg.firebase, token=>{
    state.token=token;
    if(token){$('signin').hidden=true;route();if(!liveSocket||liveSocket.readyState>1)void liveUpdates();}
-   else {state.revision++;clearTimeout(reconnectTimer);liveSocket?.close();$('view').replaceChildren();$('notice').textContent='';$('signin').hidden=false;if($('drawer').open)$('drawer').close();}
+   else {state.revision++;clearLiveRefresh();clearTimeout(reconnectTimer);liveSocket?.close();$('view').replaceChildren();$('notice').textContent='';$('signin').hidden=false;if($('drawer').open)$('drawer').close();}
   });
  }else route();
 }
