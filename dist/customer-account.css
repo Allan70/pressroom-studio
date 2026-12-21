@@ -1,0 +1,10 @@
+[data-customer-account][hidden], .account-panel [hidden]{display:none!important}
+header [data-customer-account]{white-space:nowrap;font-size:.85rem}
+.account-shell{width:min(100% - 2rem,30rem);margin:clamp(1.5rem,8vh,5rem) auto}
+.account-shell .brand{display:inline-block;margin-bottom:1.5rem}
+.account-shell .logo{width:8rem;height:auto}
+.account-panel{display:grid;gap:1rem;justify-items:start;padding:clamp(1rem,5vw,2rem);border:1px solid currentColor;border-radius:1rem}
+.account-panel p,.account-panel h1{margin:0;overflow-wrap:anywhere}
+.account-panel button,.account-panel a{min-height:44px;padding:.55rem .8rem;color:inherit}
+.account-panel button{border:1px solid currentColor;border-radius:.5rem;background:transparent;cursor:pointer}
+.account-panel :focus-visible{outline:2px solid currentColor;outline-offset:4px}

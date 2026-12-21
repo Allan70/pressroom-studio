@@ -1,0 +1,5 @@
+# Pressroom customer sign-in
+
+Off by default: the public configuration is null. This is a separate customer Firebase project, never the admin project. Enable Google in the customer project and authorize only the intended storefront host. For this implementation the customer project's ID must start with `pressroom-customers`, and its auth domain must be its Firebase-managed domain. Populate `dist/customer-auth-config.json` with enabled=true and the customer web application's public apiKey, authDomain, projectId and appId. Do not put service account keys or migration credentials here.
+
+On the approved staging host check Account, Google account selection, reload, sign-out, popup failure and mobile Safari/Chrome. Verify the guest editor/cart checkout still works. Do not enable this on the current production site from this draft. This is customer identity only: it neither links past purchases nor grants order access or staff duties. A future authenticated backend must verify Firebase tokens for the customer project and authorize ownership by account UID, not email.
