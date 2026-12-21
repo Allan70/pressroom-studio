@@ -3,7 +3,11 @@
   "private": true,
   "scripts": {
     "dev": "node preview.cjs",
-    "dev-host": "node --watch preview.cjs --host"
+    "dev-host": "node --watch preview.cjs --host",
+    "admin:demo": "node admin/server.mjs --demo",
+    "test:admin": "node --test admin/*.test.mjs"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

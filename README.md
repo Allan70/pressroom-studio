@@ -98,3 +98,7 @@ The viewport shows a cursor matching Orbit, Hand/Pan, Zoom, Move, Rotate, Scale 
 ## Payments integration (in progress)
 
 GitHub Pages hosts the static storefront at `https://pressroom.torviantech.com` with HTTPS enforced. The payment API is deployed separately as a Cloudflare Worker with SQLite Durable Object storage, so it does not require an always-on server. The API is live at `https://pressroomapi.torviantech.com`. Checkout charges the server-calculated merchandise amount; packaging and delivery are disclosed as excluded and may incur separate charges before dispatch. Payment credentials remain backend-only. See [the integration handoff](docs/payments-integration-status.md) and [the commerce plan](docs/commerce-plan.md).
+
+## Staff admin
+
+Run `npm run admin:demo` for the standalone synthetic-data console. See the [admin setup and rollout guide](docs/admin-platform.md) for Firebase, Cloudflare and Neon configuration.

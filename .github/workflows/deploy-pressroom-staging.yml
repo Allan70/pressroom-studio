@@ -1,0 +1,37 @@
+name: Validate private Pressroom staging
+on:
+  push:
+    branches: ['jupiter/pressroom-admin-print-platform']
+permissions:
+  contents: read
+concurrency:
+  group: pressroom-staging-workers
+  cancel-in-progress: false
+# The one-time private bootstrap has finished. Later uploads must use an
+# explicit release workflow that preserves the queue and runtime bindings.
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --prefix admin
+      - run: npm run build --prefix admin
+      - run: npm ci --prefix server
+      - run: npm run test:admin
+      - run: node --test server/commerce.test.mjs server/layers.test.mjs
+      - run: node admin/worker-smoke.mjs
+      - name: Build the complete and bootstrap staging targets without deploying
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          server/node_modules/.bin/wrangler deploy --dry-run --config server/wrangler.stage.jsonc --outdir "$RUNNER_TEMP/pressroom-stage-commerce"
+          server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.stage.jsonc --outdir "$RUNNER_TEMP/pressroom-stage-admin"
+          node admin/staging-bootstrap.mjs
+          server/node_modules/.bin/wrangler deploy --dry-run --config server/wrangler.stage.bootstrap.json --outdir "$RUNNER_TEMP/pressroom-bootstrap-commerce"
+          server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.stage.bootstrap.json --outdir "$RUNNER_TEMP/pressroom-bootstrap-admin"

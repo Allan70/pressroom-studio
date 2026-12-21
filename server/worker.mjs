@@ -3,11 +3,27 @@ import {providerConfig,paymentProviders} from './providers.mjs';
 import {createMarketplace} from './marketplace.mjs';
 
 class DurableCommerceStore {
- constructor(storage){
-  this.storage=storage;
+ constructor(storage,printEvents=false){
+  this.storage=storage;this.printEvents=printEvents;
   storage.sql.exec('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, order_id TEXT NOT NULL, receipt TEXT UNIQUE, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS shops(id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, body TEXT NOT NULL);');
+  if(printEvents)storage.sql.exec('CREATE TABLE IF NOT EXISTS print_event_outbox(id TEXT PRIMARY KEY, body TEXT NOT NULL)');
  }
- saveOrder(order){this.storage.sql.exec('INSERT INTO orders(id,token,body) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,body=excluded.body',order.id,order.tokenHash,JSON.stringify(order))}
+ saveOrder(order){this.storage.sql.exec('INSERT INTO orders(id,token,body) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,body=excluded.body',order.id,order.tokenHash,JSON.stringify(order))
+  // Paid settlement and fulfilment already run in synchronous transactions.
+  // Record only operational facts; never enqueue artwork, customer or payment details.
+  if(this.printEvents&&['paid','production','quality_check','packed','dispatched','delivered'].includes(order.status)){
+   const event={v:1,id:order.id+':'+order.status,orderId:order.id,status:order.status};
+   this.storage.sql.exec('INSERT OR IGNORE INTO print_event_outbox VALUES (?, ?)',event.id,JSON.stringify(event));
+  }
+ }
+ async flushPrintEvents(queue){
+  if(!this.printEvents||!queue)return;
+  const rows=this.storage.sql.exec('SELECT id,body FROM print_event_outbox ORDER BY rowid LIMIT 50').toArray();
+  if(!rows.length)return;
+  // If send succeeds and deletion is interrupted, retry is safe at the consumer.
+  await queue.sendBatch(rows.map(row=>({body:JSON.parse(row.body)})));
+  for(const row of rows)this.storage.sql.exec('DELETE FROM print_event_outbox WHERE id=?',row.id);
+ }
  order(id){const rows=this.storage.sql.exec('SELECT body FROM orders WHERE id=?',id).toArray();return rows.length?JSON.parse(rows[0].body):null}
  orders(){return this.storage.sql.exec('SELECT body FROM orders ORDER BY rowid').toArray().map(row=>JSON.parse(row.body))}
  saveAttempt(attempt){this.storage.sql.exec('INSERT INTO attempts(id,order_id,receipt,body) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET receipt=excluded.receipt,body=excluded.body',attempt.id,attempt.orderID,attempt.receipt||null,JSON.stringify(attempt))}
@@ -23,9 +39,16 @@ const uuid='[a-z0-9-]{36}';
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...headers}});
 function sameSecret(a,b){if(typeof a!=='string'||typeof b!=='string')return false;const x=new TextEncoder().encode(a),y=new TextEncoder().encode(b);let diff=x.length^y.length;for(let i=0;i<Math.max(x.length,y.length);i++)diff|=(x[i]||0)^(y[i]||0);return diff===0}
 
+// Only the staff read routes accept the optional restricted credential. The
+// existing scheduler, quote and payment paths continue to use their old token.
+function canReadStaff(token,env){
+ const read=env.PRESSROOM_STAFF_READ_TOKEN;
+ return (Boolean(env.PRESSROOM_ADMIN_TOKEN)&&sameSecret(token,env.PRESSROOM_ADMIN_TOKEN))
+   || (typeof read==='string'&&read.length>=32&&sameSecret(token,read));
+}
 export class PressroomCommerce {
  constructor(ctx,env){
-  this.ctx=ctx;this.env=env;this.store=new DurableCommerceStore(ctx.storage);this.providers=paymentProviders(providerConfig(env));this.commerce=createCommerce({store:this.store,providers:this.providers});this.marketplace=createMarketplace(this.store);this.limits=new Map();
+  this.ctx=ctx;this.env=env;this.store=new DurableCommerceStore(ctx.storage,env.PRINT_EVENTS_ENABLED==='true'&&Boolean(env.PRESSROOM_PRINT_EVENTS));this.providers=paymentProviders(providerConfig(env));this.commerce=createCommerce({store:this.store,providers:this.providers});this.marketplace=createMarketplace(this.store);this.limits=new Map();
  }
  cors(request){
   const origin=request.headers.get('Origin');if(!origin)return {};
@@ -49,7 +72,8 @@ export class PressroomCommerce {
   const url=new URL(request.url),path=url.pathname;
   if(path==='/internal/reconcile'&&request.method==='POST'){
    if(!this.env.PRESSROOM_ADMIN_TOKEN||!sameSecret(request.headers.get('Authorization')?.replace(/^Bearer /,''),this.env.PRESSROOM_ADMIN_TOKEN))return json({error:'Not authorized'},401);
-   await this.commerce.reconcileAll();
+   try{await this.commerce.reconcileAll();}
+   finally{try{await this.store.flushPrintEvents(this.env.PRESSROOM_PRINT_EVENTS);}catch{console.error('Print event delivery deferred; outbox retained.');}}
    return json({ok:true});
   }
   const cors=this.cors(request);if(cors===null)return json({error:'Request origin is not allowed'},403);
@@ -69,11 +93,11 @@ export class PressroomCommerce {
     return json(this.commerce.create(await this.readBody(request),token,request.headers.get('Idempotency-Key')||''),201,cors);
    }
    if(path==='/api/admin/orders'&&request.method==='GET'){
-    if(!sameSecret(request.headers.get('Authorization')?.replace(/^Bearer /,''),this.env.PRESSROOM_ADMIN_TOKEN))return json({error:'Not authorized'},401,cors);
+    if(!canReadStaff(token,this.env))return json({error:'Not authorized'},401,cors);
     return json(this.store.orders().map(order=>this.commerce.view(order)),200,cors);
    }
    if(path==='/api/admin/shops'&&(request.method==='GET'||request.method==='POST')){
-    if(!sameSecret(request.headers.get('Authorization')?.replace(/^Bearer /,''),this.env.PRESSROOM_ADMIN_TOKEN))return json({error:'Not authorized'},401,cors);
+    if(!(request.method==='GET'?canReadStaff(token,this.env):sameSecret(request.headers.get('Authorization')?.replace(/^Bearer /,''),this.env.PRESSROOM_ADMIN_TOKEN)))return json({error:'Not authorized'},401,cors);
     if(request.method==='GET')return json(this.marketplace.listAdmin(),200,cors);
     return json(this.marketplace.upsert(await this.readBody(request,20*1024*1024)),201,cors);
    }
@@ -83,8 +107,9 @@ export class PressroomCommerce {
    }
    const admin=path.match(new RegExp('^/api/admin/orders/('+uuid+')(?:/(quote|fulfil))?$','i'));
    if(admin){
-    if(!sameSecret(request.headers.get('Authorization')?.replace(/^Bearer /,''),this.env.PRESSROOM_ADMIN_TOKEN))return json({error:'Not authorized'},401,cors);
     const [,id,action]=admin;
+    const isRead=request.method==='GET'&&!action;
+    if(!(isRead?canReadStaff(token,this.env):sameSecret(token,this.env.PRESSROOM_ADMIN_TOKEN)))return json({error:'Not authorized'},401,cors);
     if(request.method==='GET'&&!action){const order=this.store.order(id);if(!order)return json({error:'Order not found'},404,cors);return json(this.commerce.view(order),200,cors)}
     if(request.method==='POST'&&action==='quote'){const order=approveQuote(this.store,id,await this.readBody(request,16384));return json(this.commerce.view(order),200,cors)}
     if(request.method==='POST'&&action==='fulfil'){const data=await this.readBody(request,16384),order=fulfilOrder(this.store,id,data.status,data.note);return json(this.commerce.view(order),200,cors)}

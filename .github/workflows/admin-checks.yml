@@ -1,0 +1,26 @@
+name: Pressroom admin checks
+on:
+  pull_request:
+    paths: ['admin/**', 'server/**', 'package.json', '.github/workflows/admin-checks.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --prefix admin
+      - run: npm run build --prefix admin
+      - run: npm run test:admin
+      - run: npm ci --prefix server
+      - run: node --test server/commerce.test.mjs server/layers.test.mjs
+      - run: node admin/worker-smoke.mjs
+      - name: Validate the closed production admin target without uploading
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          node admin/closed-admin-release.test.mjs
+          server/node_modules/.bin/wrangler deploy --dry-run --config admin/wrangler.production-check.jsonc --outdir "$RUNNER_TEMP/pressroom-admin-closed"
