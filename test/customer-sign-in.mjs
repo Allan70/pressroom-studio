@@ -15,11 +15,14 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args});
+let browser;
 try{
+ browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,timeout:20_000});
  for(const width of [390,1440]){
   config=null;
   const page=await browser.newPage({viewport:{width,height:900}});
+  page.setDefaultTimeout(6000);
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
   await page.route('https://www.gstatic.com/**',r=>{
    sdkLoads++;
    const body=r.request().url().includes('firebase-app')?'export const initializeApp=()=>({})':`let changed; export const getAuth=()=>({});export class GoogleAuthProvider{};export function onAuthStateChanged(_,cb){changed=cb;cb(null)};export async function signInWithPopup(){changed({displayName:'Synthetic Customer'})};export async function signOut(){changed(null)}`;
@@ -42,4 +45,4 @@ try{
   await page.close();
   console.log(width+' px: off, wrong project, sign-in, sign-out and width pass');
  }
-}finally{await browser.close();server.close();}
+}finally{await browser?.close();server.closeAllConnections();server.close();}
