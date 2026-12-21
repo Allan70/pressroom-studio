@@ -17,7 +17,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
- browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,timeout:20_000});
+ browser=await chromium.launch({executablePath:await binary.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage'],timeout:20_000});
  for(const width of [390,1440]){
   config=null;
   const page=await browser.newPage({viewport:{width,height:900}});
