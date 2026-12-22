@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   static-assets:
-    runs-on: ubuntu-latest
+    # Keep the runner aligned with the pinned browser's supported platform.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
@@ -39,6 +40,8 @@ jobs:
           print(f"Checked {len(files)} public assets")
           PY
       - name: Validate assets-only Wrangler configuration (no upload)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
         run: npx --yes wrangler@4.58.0 deploy --dry-run --config wrangler.storefront.jsonc --outdir "${{ runner.temp }}/pressroom-static"
       - name: Install isolated browser tooling
         run: |
