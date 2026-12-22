@@ -31,8 +31,15 @@ try{
   const ctx=await browser.newContext({viewport:{width,height},colorScheme,serviceWorkers:'block'});
   try{
    const unexpected=[],errors=[],servedModels=[];
+   let configProbes=0;
    await ctx.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
+    // Marketplace startup reads configuration even on a static preview.
+    // Answer locally with the feature disabled; no API or provider is contacted.
+    if(url.origin===origin&&req.method()==='GET'&&url.pathname==='/api/config'&&!url.search){
+     configProbes++;
+     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({marketplaceEnabled:false})});
+    }
     if(url.origin===origin&&['GET','HEAD'].includes(req.method())&&!url.pathname.startsWith('/api/'))return route.continue();
     if(url.origin===origin||['xhr','fetch','websocket'].includes(req.resourceType()))unexpected.push([req.method(),url.origin,url.pathname]);
     return route.abort();
@@ -55,11 +62,13 @@ try{
     assert.equal(await page.locator('main').getAttribute('inert'),null);
     assert.ok(await page.locator('#startupScreen').isHidden(),'startup overlay removed');
     // The static preview must not initiate ordering or payment on page load.
+    assert.equal(configProbes,1,'one local read-only config probe');
+    assert.equal(await page.locator('.creator-marketplace').count(),0,'marketplace stays disabled');
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('PASS public static storefront',width,colorScheme,servedModels.length,'model responses');
    }catch(error){
-    console.error('Static studio fixture',JSON.stringify({width,startup:await page.locator('body').getAttribute('data-startup'),errors,servedModels,unexpected}));
+    console.error('Static studio fixture',JSON.stringify({width,startup:await page.locator('body').getAttribute('data-startup'),errors,servedModels,unexpected,configProbes}));
     throw error;
    }
   }finally{await ctx.close();}
