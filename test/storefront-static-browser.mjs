@@ -2,6 +2,8 @@
 // No external services, admin, orders, credentials or payment traffic.
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {createHash} from 'node:crypto';
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {resolve,sep,extname} from 'node:path';
@@ -21,7 +23,9 @@ const server=createServer(async(req,res)=>{
 });
 server.listen(0,'127.0.0.1');await once(server,'listening');
 const hosted=process.argv[3];
-if(hosted)assert.equal(hosted,'https://67a33d37.pressroom-studio.pages.dev','only the reviewed immutable public artifact');
+const preview='https://67a33d37.pressroom-studio.pages.dev';
+const canonical='https://pressroom.torviantech.com';
+if(hosted)assert.ok([preview,canonical].includes(hosted),'only the reviewed preview and canonical storefront');
 const origin=hosted||'http://127.0.0.1:'+server.address().port;
 let browser;
 try{
@@ -32,13 +36,13 @@ try{
  for(const [width,height,colorScheme] of [[390,844,'light'],[1440,900,'dark']]){
   const ctx=await browser.newContext({viewport:{width,height},colorScheme,serviceWorkers:'block'});
   try{
-   const unexpected=[],errors=[],servedModels=[],modelChecks=[];
+   const unexpected=[],errors=[],servedModels=[],assetChecks=[],seenScripts=new Set();
    let configProbes=0;
    await ctx.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
     // Marketplace startup reads configuration even on a static preview.
     // Answer locally with the feature disabled; no API or provider is contacted.
-    if(url.origin===origin&&req.method()==='GET'&&url.pathname==='/api/config'&&!url.search){
+    if((url.origin===origin||(origin===canonical&&url.origin==='https://pressroomapi.torviantech.com'))&&req.method()==='GET'&&url.pathname==='/api/config'&&!url.search){
      configProbes++;
      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({marketplaceEnabled:false})});
     }
@@ -52,20 +56,24 @@ try{
     const u=new URL(response.url());
     if(u.origin!==origin)return;
     if(response.status()>=400)errors.push(response.status()+' '+u.pathname);
-    if(response.ok()&&u.pathname.endsWith('.glb')){
-     servedModels.push(u.pathname);
-     if(hosted)modelChecks.push((async()=>{try{assert.deepEqual(await response.body(),await readFile(resolve(dist,'.'+u.pathname)),'hosted model equals reviewed artifact');return null}catch(e){return String(e.message).slice(0,160)}})());
+    if(response.ok()&&u.pathname.endsWith('.glb'))servedModels.push(u.pathname);
+    if(hosted&&response.ok()&&(u.pathname.endsWith('.glb')||['/app.js','/vendor/three.module.js'].includes(u.pathname))){
+     if(u.pathname.endsWith('.js'))seenScripts.add(u.pathname);
+     assetChecks.push((async()=>{try{assert.equal(sha(await response.body()),sha(await readFile(resolve(dist,'.'+u.pathname))),'hosted asset equals reviewed artifact: '+u.pathname);return null}catch(e){return String(e.message).slice(0,200)}})());
     }
    });
    const initial=await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
    assert.equal(initial.status(),200);
-   if(hosted)assert.deepEqual(await initial.body(),await readFile(resolve(dist,'index.html')),'deployed storefront HTML equals the reviewed artifact');
+   // The canonical zone may inject Cloudflare-managed HTML markup, so compare exact
+   // public HTML only on the immutable deployment and validate loaded scripts/models on both.
+   if(hosted===preview)assert.equal(sha(await initial.body()),sha(await readFile(resolve(dist,'index.html'))),'deployed storefront HTML equals the reviewed artifact');
    try{
     await page.locator('body[data-startup="ready"]').waitFor({timeout:60000});
     assert.ok(await page.locator('#scene canvas').count()>0,'3D rendering canvas');
     assert.ok(await page.locator('#products button').count()>=4,'product options');
     assert.ok(servedModels.length>0,'same-origin 3D model loaded');
-    assert.deepEqual((await Promise.all(modelChecks)).filter(Boolean),[],'hosted model bytes');
+    if(hosted)assert.ok(seenScripts.has('/app.js')&&seenScripts.has('/vendor/three.module.js'),'reviewed studio scripts loaded');
+    assert.deepEqual((await Promise.all(assetChecks)).filter(Boolean),[],'hosted asset bytes');
     assert.equal(await page.locator('main').getAttribute('inert'),null);
     assert.ok(await page.locator('#startupScreen').isHidden(),'startup overlay removed');
     // The static preview must not initiate ordering or payment on page load.

@@ -52,3 +52,6 @@ jobs:
 
       - name: Verify the immutable Pages artifact in phone and desktop browsers
         run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs" https://67a33d37.pressroom-studio.pages.dev
+
+      - name: Verify the canonical storefront over TLS without payment requests
+        run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs" https://pressroom.torviantech.com
