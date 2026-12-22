@@ -1,0 +1,57 @@
+name: Validate Pressroom static hosting
+on:
+  pull_request:
+    paths:
+      - 'dist/**'
+      - 'wrangler.storefront.jsonc'
+      - 'test/storefront-static-browser.mjs'
+      - '.github/workflows/storefront-static-checks.yml'
+permissions:
+  contents: read
+
+jobs:
+  static-assets:
+    # Keep the runner aligned with the pinned browser's supported platform.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Validate public assets against Pages Free limits
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("dist")
+          entries = list(root.rglob("*"))
+          assert root.is_dir() and not root.is_symlink(), "Expected a real dist directory"
+          assert not any(p.is_symlink() for p in entries), "Do not follow symlinks into other directories"
+          files = [p for p in entries if p.is_file()]
+          assert (root / "index.html").is_file(), "Missing storefront entry point"
+          assert len(files) <= 20_000, "Pages Free supports up to 20,000 assets per site"
+          for file in files:
+              rel = file.relative_to(root)
+              assert not any(part.startswith(".") for part in rel.parts), f"Unexpected hidden file: {rel}"
+              assert file.stat().st_size <= 25 * 1024**2, f"Asset exceeds 25 MiB: {rel}"
+          print(f"Checked {len(files)} public assets")
+          PY
+      - name: Validate assets-only Wrangler configuration (no upload)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.58.0 deploy --dry-run --config wrangler.storefront.jsonc --outdir "${{ runner.temp }}/pressroom-static"
+      - name: Install isolated browser tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pressroom-playwright" --no-save --no-package-lock playwright@1.51.1
+          node "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify static storefront locally, without production requests
+        run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs"
+
+      - name: Verify the immutable Pages artifact in phone and desktop browsers
+        run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs" https://67a33d37.pressroom-studio.pages.dev
+
+      - name: Verify the canonical storefront over TLS without payment requests
+        run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs" https://pressroom.torviantech.com
