@@ -49,3 +49,6 @@ jobs:
           node "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Verify static storefront locally, without production requests
         run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs"
+
+      - name: Verify the immutable Pages artifact in phone and desktop browsers
+        run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs" https://67a33d37.pressroom-studio.pages.dev

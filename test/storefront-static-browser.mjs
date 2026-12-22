@@ -1,5 +1,5 @@
-// Pages cutover test. Serve only the public dist tree; no Cloudflare account,
-// external services, admin, orders, credentials or payment traffic.
+// Pages cutover test against the public dist tree or an immutable hosted deployment.
+// No external services, admin, orders, credentials or payment traffic.
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
@@ -20,7 +20,9 @@ const server=createServer(async(req,res)=>{
  }catch{res.writeHead(404).end();}
 });
 server.listen(0,'127.0.0.1');await once(server,'listening');
-const origin='http://127.0.0.1:'+server.address().port;
+const hosted=process.argv[3];
+if(hosted)assert.equal(hosted,'https://67a33d37.pressroom-studio.pages.dev','only the reviewed immutable public artifact');
+const origin=hosted||'http://127.0.0.1:'+server.address().port;
 let browser;
 try{
  const manifest=JSON.parse(await readFile(resolve(dist,'manifest.webmanifest'),'utf8'));
@@ -30,7 +32,7 @@ try{
  for(const [width,height,colorScheme] of [[390,844,'light'],[1440,900,'dark']]){
   const ctx=await browser.newContext({viewport:{width,height},colorScheme,serviceWorkers:'block'});
   try{
-   const unexpected=[],errors=[],servedModels=[];
+   const unexpected=[],errors=[],servedModels=[],modelChecks=[];
    let configProbes=0;
    await ctx.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
@@ -50,15 +52,20 @@ try{
     const u=new URL(response.url());
     if(u.origin!==origin)return;
     if(response.status()>=400)errors.push(response.status()+' '+u.pathname);
-    if(response.ok()&&u.pathname.endsWith('.glb'))servedModels.push(u.pathname);
+    if(response.ok()&&u.pathname.endsWith('.glb')){
+     servedModels.push(u.pathname);
+     if(hosted)modelChecks.push((async()=>{try{assert.deepEqual(await response.body(),await readFile(resolve(dist,'.'+u.pathname)),'hosted model equals reviewed artifact');return null}catch(e){return String(e.message).slice(0,160)}})());
+    }
    });
    const initial=await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
    assert.equal(initial.status(),200);
+   if(hosted)assert.deepEqual(await initial.body(),await readFile(resolve(dist,'index.html')),'deployed storefront HTML equals the reviewed artifact');
    try{
     await page.locator('body[data-startup="ready"]').waitFor({timeout:60000});
     assert.ok(await page.locator('#scene canvas').count()>0,'3D rendering canvas');
     assert.ok(await page.locator('#products button').count()>=4,'product options');
     assert.ok(servedModels.length>0,'same-origin 3D model loaded');
+    assert.deepEqual((await Promise.all(modelChecks)).filter(Boolean),[],'hosted model bytes');
     assert.equal(await page.locator('main').getAttribute('inert'),null);
     assert.ok(await page.locator('#startupScreen').isHidden(),'startup overlay removed');
     // The static preview must not initiate ordering or payment on page load.
@@ -66,7 +73,7 @@ try{
     assert.equal(await page.locator('.creator-marketplace').count(),0,'marketplace stays disabled');
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
-    console.log('PASS public static storefront',width,colorScheme,servedModels.length,'model responses');
+    console.log('PASS',hosted?'hosted':'local','public static storefront',width,colorScheme,servedModels.length,'model responses');
    }catch(error){
     console.error('Static studio fixture',JSON.stringify({width,startup:await page.locator('body').getAttribute('data-startup'),errors,servedModels,unexpected,configProbes}));
     throw error;
