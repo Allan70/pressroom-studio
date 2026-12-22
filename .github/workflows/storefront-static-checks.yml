@@ -4,6 +4,7 @@ on:
     paths:
       - 'dist/**'
       - 'wrangler.storefront.jsonc'
+      - 'test/storefront-static-browser.mjs'
       - '.github/workflows/storefront-static-checks.yml'
 permissions:
   contents: read
@@ -11,7 +12,7 @@ permissions:
 jobs:
   static-assets:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -19,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Validate public assets against Workers Free limits
+      - name: Validate public assets against Pages Free limits
         shell: bash
         run: |
           python3 - <<'PY'
@@ -30,7 +31,7 @@ jobs:
           assert not any(p.is_symlink() for p in entries), "Do not follow symlinks into other directories"
           files = [p for p in entries if p.is_file()]
           assert (root / "index.html").is_file(), "Missing storefront entry point"
-          assert len(files) <= 20_000, "Workers Free supports up to 20,000 assets per version"
+          assert len(files) <= 20_000, "Pages Free supports up to 20,000 assets per site"
           for file in files:
               rel = file.relative_to(root)
               assert not any(part.startswith(".") for part in rel.parts), f"Unexpected hidden file: {rel}"
@@ -39,3 +40,9 @@ jobs:
           PY
       - name: Validate assets-only Wrangler configuration (no upload)
         run: npx --yes wrangler@4.58.0 deploy --dry-run --config wrangler.storefront.jsonc --outdir "${{ runner.temp }}/pressroom-static"
+      - name: Install isolated browser tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pressroom-playwright" --no-save --no-package-lock playwright@1.51.1
+          node "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify static storefront locally, without production requests
+        run: node test/storefront-static-browser.mjs "$RUNNER_TEMP/pressroom-playwright/node_modules/playwright/index.mjs"
